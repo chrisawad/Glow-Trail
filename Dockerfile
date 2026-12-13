@@ -16,7 +16,7 @@ RUN apk add --no-cache chromium font-noto-emoji
 ENV CHROMIUM_PATH=/usr/bin/chromium
 COPY . .
 RUN VITE_BASE_PATH=/Glow-Trail/ pnpm build
-CMD ["node", "--test", "tests/game.test.mjs"]
+CMD ["pnpm", "test"]
 
 FROM nginx:1.27-alpine AS runtime
 

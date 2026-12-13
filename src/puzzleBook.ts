@@ -1,17 +1,27 @@
-import { PUZZLES, type Puzzle } from './puzzles'
-import { generatePuzzle, generatedId } from './randomPuzzle'
+import { PUZZLES, type Puzzle } from './puzzles.ts'
+import { generatePuzzle, generatedId } from './randomPuzzle.ts'
 
-const cache = new Map(PUZZLES.map(puzzle => [puzzle.id, puzzle]))
+const fixed = new Map(PUZZLES.map(puzzle => [puzzle.id, puzzle]))
+const generated = new Map<string, Puzzle>()
+const generatedLimit = 32
 export const fixedIds = PUZZLES.map(puzzle => puzzle.id)
 export const isGeneratedId = (id: unknown): id is string =>
   typeof id === 'string' && /^random-v1-[0-9a-f]{8}$/.test(id)
 
+export function cachedPuzzle(id: string): Puzzle | undefined {
+  return fixed.get(id) ?? generated.get(id)
+}
+
 export function puzzleById(id: string): Puzzle {
-  const cached = cache.get(id)
-  if (cached) return cached
+  const original = fixed.get(id)
+  if (original) return original
   if (!isGeneratedId(id)) throw new Error('Unknown puzzle')
-  const puzzle = generatePuzzle(parseInt(id.slice(-8), 16))
-  cache.set(id, puzzle)
+
+  // Keep the most recently used boards without retaining the entire book.
+  const puzzle = generated.get(id) ?? generatePuzzle(parseInt(id.slice(-8), 16))
+  generated.delete(id)
+  generated.set(id, puzzle)
+  if (generated.size > generatedLimit) generated.delete(generated.keys().next().value!)
   return puzzle
 }
 

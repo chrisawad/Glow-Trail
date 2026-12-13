@@ -1,14 +1,33 @@
 // Build-time placeholders are filled from the actual production output.
 const scope = self.registration.scope;
 const prefix = 'glow-trail:' + scope + ':';
-const cacheName = prefix + '__REVISION__';
+const revision = '__REVISION__';
+const cacheName = prefix + revision;
 const shell = new URL('./', scope).href;
 const urls = new Set(__FILES__.map(file => new URL(file, scope).href));
 
+async function installRelease() {
+  // During a rollout the entry URL may still serve the previous release.
+  // Validate the exact response we cache before retiring any working version.
+  const response = await fetch(shell, { cache: 'reload' });
+  const marker = '<meta name="glow-trail-build" content="' + revision + '"';
+  if (!response.ok || !(await response.clone().text()).includes(marker)) {
+    throw new Error('The game shell and worker have different revisions.');
+  }
+  const existed = await caches.has(cacheName);
+  const cache = await caches.open(cacheName);
+  try {
+    const assets = [...urls].filter(url => url !== shell);
+    await cache.addAll(assets.map(url => new Request(url, { cache: 'reload' })));
+    await cache.put(shell, response);
+  } catch (error) {
+    if (!existed) await caches.delete(cacheName);
+    throw error;
+  }
+}
+
 self.addEventListener('install', event => {
-  event.waitUntil(caches.open(cacheName).then(cache =>
-    cache.addAll([...urls].map(url => new Request(url, { cache: 'reload' })))
-  ));
+  event.waitUntil(installRelease());
 });
 
 // Leave the current puzzle and its assets together until all old tabs close.

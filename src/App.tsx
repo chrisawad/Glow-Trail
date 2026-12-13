@@ -1,8 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import Board from './Board'
 import { Icon, Mark } from './Icons'
 import type { Puzzle } from './puzzles'
-import { nextPuzzle, puzzleById } from './puzzleBook'
+import { nextPuzzle } from './puzzleBook'
+import PuzzleBook from './components/PuzzleBook'
+import GameTimer from './components/GameTimer'
 import { formatTime, useGame } from './useGame'
 import { useCelebration } from './useCelebration'
 import { usePwa } from './usePwa'
@@ -55,17 +57,8 @@ function Progress({ label, shortLabel, value, total, variant }: {label: string; 
   </div>
 }
 
-function Miniature({ puzzle }: {puzzle: Puzzle}) {
-  return <svg className="miniature" viewBox={'0 0 ' + puzzle.size + ' ' + puzzle.size} aria-hidden="true">
-    {puzzle.checkpoints.map((cell, index) => <circle key={cell} cx={cell % puzzle.size + .5} cy={Math.floor(cell / puzzle.size) + .5} r={index === 0 ? .47 : .28} fill={index === 0 ? '#F05C86' : '#534461'}/>)}
-  </svg>
-}
-
-const pageSize = 16
-
 export default function App() {
   const [modal, setModal] = useState<Panel>(null)
-  const [bookPage, setBookPage] = useState(0)
   const [message, setMessage] = useState('')
   const [color, setTrailColor] = useState<TrailColor>(() => {
     try { return trailColors.find(name => name === localStorage.getItem('glow-trail.color')) ?? 'Sunset' }
@@ -83,6 +76,15 @@ export default function App() {
   const automaticInstall = useRef(false)
   const game = useGame(modal !== null, celebration.play)
   const { puzzle, run, won } = game
+  const board = useRef<SVGSVGElement>(null)
+  const previous = useRef({ id: puzzle.id, won, started: run.started })
+  useLayoutEffect(() => {
+    const before = previous.current
+    if (before.id !== puzzle.id || before.won !== won || (before.started && !run.started)) {
+      board.current?.focus({ preventScroll: true })
+    }
+    previous.current = { id: puzzle.id, won, started: run.started }
+  }, [puzzle.id, won, run.started])
   const index = game.book.indexOf(puzzle.id)
   const number = String(index + 1).padStart(2, '0')
   const visited = puzzle.checkpoints.filter(cell => run.path.includes(cell)).length
@@ -140,10 +142,6 @@ export default function App() {
   function playNext() {
     select(nextPuzzle(game.book, index))
   }
-  function openBook() {
-    setBookPage(Math.floor(index / pageSize))
-    setModal('book')
-  }
   function hint() {
     const divergent = run.path.some((cell, i) => cell !== puzzle.solution[i])
     if (game.takeHint()) setMessage(divergent ? 'Hint retraced one step toward the solution.' : 'Hint added one step to your trail.')
@@ -154,7 +152,7 @@ export default function App() {
       <div className="nav-inner">
         <div className="brand"><Mark/><span>Glow <b>Trail</b></span></div>
         <nav className="nav-tools" aria-label="Game controls">
-          <button className="book-button" aria-label="Puzzle book" title="Puzzle book" onClick={openBook}><span className="landscape-book-mark"><Mark/></span><Icon name="book"/><span>Puzzle book</span></button>
+          <button className="book-button" aria-label="Puzzle book" title="Puzzle book" onClick={() => setModal('book')}><span className="landscape-book-mark"><Mark/></span><Icon name="book"/><span>Puzzle book</span></button>
           <button className="nav-icon landscape-help" aria-label="How to play" title="How to play" onClick={() => setModal('help')}><Icon name="help"/></button>
           {pwa.offerInstall && <button className="nav-icon nav-install" aria-label="Install Glow Trail" title="Install Glow Trail" onClick={() => setModal('install')}><Icon name="install"/></button>}
           <button className="nav-icon" aria-label="Share puzzle" title="Share puzzle" onClick={() => setModal('share')}><Icon name="share"/></button>
@@ -168,23 +166,28 @@ export default function App() {
           <div className="puzzle-meta"><span className="puzzle-id"><span className="little-dash"/>Puzzle {number}</span><span className="size-tag"><Icon name="grid" size={13}/>{puzzle.size} × {puzzle.size}</span></div>
           <h1>{puzzle.name}</h1>
         </div>
-        <div className="timer"><span className="timer-icon"><Icon name="clock" size={24}/></span><div><span className="timer-label">Time</span><strong aria-label={'Elapsed time ' + formatTime(game.elapsed)}>{formatTime(game.elapsed)}</strong></div></div>
+        <GameTimer elapsed={run.elapsed} since={game.runningSince}/>
       </div>
       <div className="workspace">
         <section className="play-area" aria-label="Play puzzle">
           <div className={'board-frame' + (won ? ' is-won' : '')} data-trail={color}>
-            <Board key={puzzle.id} puzzle={puzzle} path={run.path} won={won} onMove={cell => {
-              const feedback = game.step(cell)
-              setMessage(feedback)
-              return feedback === ''
+            <Board ref={board} key={puzzle.id} puzzle={puzzle} path={run.path} won={won} onMove={cell => {
+              const result = game.step(cell)
+              setMessage(result.message)
+              return result.moved
             }}/>
           </div>
-          <div className="actions">
+          <div className="actions" key={won ? 'result' : 'play'}>
             {won ? <>
               <button className="action" onClick={() => setModal('reset')}><Icon name="reset"/>Replay</button>
               <button className="action main-action next" onClick={playNext}><Icon name="flag"/>Next puzzle</button>
             </> : <>
-              <button className="action" disabled={run.path.length < 2} onClick={() => { game.undo(); setMessage('Last step undone.') }}><Icon name="undo"/>Undo</button>
+              <button className="action" disabled={run.path.length < 2} onClick={() => {
+                if (game.undo()) {
+                  setMessage('Last step undone.')
+                  if (run.path.length === 2) board.current?.focus({ preventScroll: true })
+                }
+              }}><Icon name="undo"/>Undo</button>
               <button className="action main-action" onClick={hint}><Icon name="hint"/>Hint</button>
               <button className="action" disabled={!run.started} onClick={() => setModal('reset')}><Icon name="reset"/>Reset</button>
             </>}
@@ -222,28 +225,13 @@ export default function App() {
       {modal === 'share' && <Share puzzle={puzzle} close={close}/>}
       {modal === 'settings' && <Settings pwa={pwa} muted={celebration.muted} toggle={celebration.toggleSound}
         color={color} setColor={chooseColor} boardSide={boardSide} setBoardSide={chooseBoardSide} open={setModal} close={close}/>}
-      {modal === 'update' && <Update pwa={pwa} playing={run.started && !won} close={close}/>}
+      {modal === 'update' && <Update pwa={pwa} saved={game.saved} flush={game.flush} playing={run.started && !won} close={close}/>}
       {modal === 'install' && <Install pwa={{...pwa, install: () => {
         automaticInstall.current = false
         return pwa.install()
       }}} close={close}/>}
-      {modal === 'book' && <>
-        <div className="dialog-head"><h1 id="dialog-title">Puzzle book</h1><button aria-label="Close puzzle book" className="close-button" onClick={close} autoFocus><Icon name="close"/></button></div>
-        {game.book.length > pageSize && <nav className="book-pages" aria-label="Puzzle book pages">
-          <button className="action" disabled={bookPage === 0} onClick={() => setBookPage(bookPage - 1)}>Previous</button>
-          <span aria-live="polite">Page {bookPage + 1} of {Math.ceil(game.book.length / pageSize)}</span>
-          <button className="action" disabled={(bookPage + 1) * pageSize >= game.book.length} onClick={() => setBookPage(bookPage + 1)}>Next</button>
-        </nav>}
-        <div className="puzzle-list">{game.book.slice(bookPage * pageSize, (bookPage + 1) * pageSize).map((id,i) => {
-          const p = puzzleById(id)
-          const record = game.recordFor(id)
-          const state = record.best !== null ? 'Best ' + formatTime(record.best) : record.started ? 'In progress' : 'Ready to play'
-          return <button key={p.id} className={'puzzle-choice' + (p.id === puzzle.id ? ' chosen' : '')} onClick={() => select(p)}>
-            <Miniature puzzle={p}/><span><small>Puzzle {String(bookPage * pageSize + i + 1).padStart(2,'0')}</small><strong>{p.name}</strong><span>{state}</span></span>
-            {p.id === puzzle.id && <span className="current-tag">Current</span>}
-          </button>
-        })}</div>
-      </>}
+      {modal === 'book' && <PuzzleBook book={game.book} active={puzzle.id} recordFor={game.recordFor}
+        select={select} close={close}/>}
       {modal === 'reset' && <div className="reset-card">
         <div className="dialog-head">
           <span className="reset-symbol"><Icon name="reset" size={23}/></span>

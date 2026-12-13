@@ -108,10 +108,29 @@ export function Settings({pwa, muted, toggle, color, setColor, boardSide, setBoa
   </>
 }
 
-export function Update({pwa, close, playing}: {pwa: Pwa; close: () => void; playing: boolean}) {
-  return <><div className="dialog-head"><h1 id="dialog-title">Game update ready</h1></div>
-    <p className="dialog-copy">{playing ? 'Your trail is saved. Update now to reload and resume this puzzle, or keep playing and update later.' : 'A new version of Glow Trail is ready. Your puzzles and best times are saved when the game reloads.'}</p>
-    <div className="dialog-actions"><button autoFocus disabled={pwa.applying} className="action" onClick={close}>Later</button><button disabled={pwa.applying} className="action main-action" onClick={pwa.applyUpdate}>{pwa.applying ? 'Updating…' : 'Update now'}</button></div>
-    <p className="dialog-status" role="status">{pwa.updateMessage}</p>
+export function Update({pwa, close, playing, saved, flush}: {
+  pwa: Pwa; close: () => void; playing: boolean; saved: boolean; flush: () => boolean
+}) {
+  const description = !saved
+    ? 'Your latest progress is not saved. Updating will discard unsaved moves and times. Choose Later to keep playing.'
+    : playing
+      ? 'Your trail is saved. Update now to reload and resume this puzzle, or keep playing and update later.'
+      : 'A new version of Glow Trail is ready. Your puzzles and best times are saved when the game reloads.'
+
+  function confirmUpdate() {
+    // A newly failed save must show the warning before the player can proceed.
+    if (flush() || !saved) pwa.applyUpdate()
+  }
+
+  return <>
+    <div className="dialog-head"><h1 id="dialog-title">Game update ready</h1></div>
+    <p className="dialog-copy">{description}</p>
+    <div className="dialog-actions">
+      <button autoFocus disabled={pwa.applying} className="action" onClick={close}>Later</button>
+      <button disabled={pwa.applying} className="action main-action" onClick={confirmUpdate}>
+        {pwa.applying ? 'Updating…' : saved ? 'Update now' : 'Update anyway'}
+      </button>
+    </div>
+    <p className="dialog-status" role="status">{pwa.applyError}</p>
   </>
 }

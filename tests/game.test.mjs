@@ -1036,3 +1036,200 @@ test('a waiting update prompts once per visit and can be applied without losing 
   assert.equal(current, 2)
   assert.deepEqual(errors, [])
 })
+
+test('selecting a fixed puzzle in an older tab preserves another tab’s win and best time', async t => {
+  const { context, page: older } = await game(t, { reducedMotion: 'reduce' })
+  await older.getByRole('button', { name: 'Puzzle book' }).click()
+  await older.getByRole('button', { name: /Clover Bend/ }).click()
+  await older.getByRole('heading', { name: 'Clover Bend' }).waitFor()
+  const player = await context.newPage()
+  await player.goto(new URL('?puzzle=first-light', url).href)
+  await keys(player, route)
+  await count(player, 49)
+  const best = await player.locator('.timer strong').innerText()
+
+  await older.bringToFront()
+  await older.getByRole('button', { name: 'Puzzle book' }).click()
+  await older.getByRole('button', { name: /First Light/ }).click()
+  await count(older, 49)
+  await older.reload()
+  await count(older, 49)
+  await older.getByRole('button', { name: 'Puzzle book' }).click()
+  await older.locator('.puzzle-choice').filter({ hasText: 'First Light' }).getByText('Best ' + best, { exact: true }).waitFor()
+})
+
+test('a stale tab stopping its clock on pagehide cannot roll back a newer trail', async t => {
+  const { context, page: older } = await game(t)
+  // Keep the first clock active even when the browser backgrounds this tab.
+  await older.evaluate(() => Object.defineProperty(document, 'hidden', { value: false, configurable: true }))
+  await clickCell(older, 33)
+  await count(older, 2)
+  const player = await context.newPage()
+  await player.goto(url)
+  await count(player, 2)
+  await keys(player, [33, 32, 31])
+  await count(player, 4)
+  await player.getByRole('button', { name: 'Settings' }).click()
+  await older.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })))
+
+  const reader = await context.newPage()
+  await reader.goto(url)
+  await count(reader, 4)
+  await count(reader, 2, 'Dots connected')
+})
+
+test('quota failure warns before updating, and Later keeps the unsaved trail playable', async t => {
+  const context = await browser.newContext({ serviceWorkers: 'block' })
+  t.after(() => context.close())
+  await context.addInitScript(() => {
+    Object.defineProperty(navigator, 'standalone', { value: true })
+    Object.defineProperty(navigator, 'serviceWorker', { value: undefined })
+  })
+  const page = await context.newPage()
+  const version = new URL('version.txt', url)
+  const revision = (await (await fetch(version)).text()).trim()
+  let offeredRevision = revision
+  await page.route(version.href, request => request.fulfill({ contentType: 'text/plain', body: offeredRevision }))
+  await page.goto(url)
+  await clickCell(page, 33)
+  await count(page, 2)
+  const settings = page.getByRole('button', { name: 'Settings', exact: true })
+  await settings.click()
+  await page.getByRole('button', { name: 'Close Settings' }).click()
+  // Preserve a real checkpoint and fail later writes in this document only.
+  await page.evaluate(() => {
+    const save = Storage.prototype.setItem
+    Storage.prototype.setItem = function (key, value) {
+      if (this === localStorage) throw new DOMException('Quota exceeded', 'QuotaExceededError')
+      return save.call(this, key, value)
+    }
+  })
+  await clickCell(page, 32)
+  await count(page, 3)
+  offeredRevision = revision === '1111111111111111' ? '2222222222222222' : '1111111111111111'
+  await settings.click()
+  await page.getByRole('button', { name: 'Check now' }).click()
+  await page.getByText('An update is ready.').waitFor()
+  await page.getByRole('button', { name: 'Close Settings' }).click()
+  const update = page.getByRole('dialog', { name: 'Game update ready' })
+  const override = update.getByRole('button', { name: 'Update anyway', exact: true })
+  await update.getByText(/not saved/i).waitFor()
+  await override.waitFor()
+  assert.equal(await update.getByRole('button', { name: 'Update now' }).count(), 0)
+  await update.getByRole('button', { name: 'Later' }).click()
+  await count(page, 3)
+  await clickCell(page, 31)
+  await count(page, 4)
+
+  await settings.click()
+  await page.getByRole('button', { name: 'Update available' }).click()
+  await update.getByText(/not saved/i).waitFor()
+  offeredRevision = revision
+  await Promise.all([page.waitForEvent('load'), override.click()])
+  await count(page, 2)
+})
+
+test('board preserves browser shortcuts and reports the right edge without moving', async t => {
+  const { page } = await game(t)
+  const board = page.locator('.trail-board')
+  await board.focus()
+  // A synthetic keydown checks cancellation without actually navigating Back.
+  for (const modifier of ['altKey', 'ctrlKey', 'metaKey']) {
+    const allowed = await board.evaluate((element, key) => element.dispatchEvent(new KeyboardEvent('keydown', {
+      key: 'ArrowLeft', [key]: true, bubbles: true, cancelable: true,
+    })), modifier)
+    assert.ok(allowed, modifier + ' + ArrowLeft must stay available to the browser')
+    await count(page, 1)
+  }
+  await page.keyboard.press('ArrowRight')
+  await page.getByRole('status').filter({ hasText: 'You’re at the edge of the board.' }).waitFor()
+  await count(page, 1)
+  await page.keyboard.press('ArrowLeft')
+  await count(page, 2)
+})
+
+test('holding Enter on the winning Hint cannot advance to the next puzzle', async t => {
+  const { page } = await game(t, { reducedMotion: 'reduce' })
+  await keys(page, route.slice(0, -1))
+  await count(page, 48)
+  await page.getByRole('button', { name: 'Hint', exact: true }).focus()
+  await page.keyboard.down('Enter')
+  await count(page, 49)
+  await page.keyboard.down('Enter')
+  await page.keyboard.down('Enter')
+  await page.keyboard.up('Enter')
+  await count(page, 49)
+  await page.getByRole('heading', { name: 'First Light' }).waitFor()
+  await page.getByRole('button', { name: 'Next puzzle' }).press('Enter')
+  await count(page, 1)
+})
+
+test('final Undo and confirmed Reset return keyboard focus to the playable board', async t => {
+  const { page } = await game(t)
+  const board = page.locator('.trail-board:focus')
+  await keys(page, route.slice(0, 2))
+  await page.getByRole('button', { name: 'Undo' }).press('Enter')
+  await count(page, 1)
+  await board.waitFor({ timeout: 3000 })
+  await page.keyboard.press('ArrowLeft')
+  await count(page, 2)
+  await page.getByRole('button', { name: 'Reset', exact: true }).press('Enter')
+  await page.getByRole('button', { name: 'Reset trail' }).press('Enter')
+  await count(page, 1)
+  await board.waitFor({ timeout: 3000 })
+  await page.keyboard.press('ArrowLeft')
+  await count(page, 2)
+})
+
+test('Board map exposes numbered dots and tracks the trail in row and column order', async t => {
+  const { page } = await game(t)
+  const map = page.getByRole('table', { name: 'Board map', exact: true })
+  await map.waitFor({ state: 'attached', timeout: 3000 })
+  assert.equal(await map.getByRole('columnheader', { name: /\S/ }).count(), 7)
+  const rows = map.getByRole('row').filter({ has: page.getByRole('rowheader', { name: /\S/ }) })
+  assert.equal(await rows.count(), 7)
+  const cells = rows.getByRole('cell')
+  assert.equal(await cells.count(), 49)
+  const cell = (index, name) => cells.nth(index).and(map.getByRole('cell', { name }))
+  assert.equal(await cell(route[0], /\bDot 1\b/).count(), 1)
+  assert.equal(await cell(route.at(-1), /\bDot 15\b/).count(), 1)
+  const empty = cell(route[1], /\bEmpty\b/)
+  assert.equal(await empty.count(), 1)
+  await keys(page, route.slice(0, 3))
+  await count(page, 3)
+  assert.equal(await cell(route[1], /\bTrail\b/).count(), 1)
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('ArrowRight')
+  await count(page, 1)
+  assert.equal(await empty.count(), 1)
+})
+
+test('a fast three-cell stroke saves one checkpoint and the clock pauses in Settings', async t => {
+  const { page } = await game(t)
+  const board = page.locator('.trail-board')
+  const box = await board.boundingBox()
+  const x = col => box.x + box.width * (col + 0.5) / 7
+  const y = box.y + box.height * 4.5 / 7
+  await page.evaluate(() => {
+    window.savedLengths = []
+    const save = Storage.prototype.setItem
+    Storage.prototype.setItem = function (key, value) {
+      save.call(this, key, value)
+      if (key === 'glow-trail.games.v1') window.savedLengths.push(JSON.parse(value).runs['first-light'].path.length)
+    }
+  })
+  await page.mouse.move(x(6), y)
+  await page.mouse.down()
+  await page.mouse.move(x(3), y, { steps: 1 })
+  await page.mouse.up()
+  await count(page, 4)
+  assert.deepEqual(await page.evaluate(() => window.savedLengths), [4])
+  await page.waitForFunction(() => document.querySelector('.timer strong').textContent !== '0:00')
+  await page.getByRole('button', { name: 'Settings' }).click()
+  const timer = page.locator('.timer strong')
+  const paused = await timer.textContent()
+  await page.waitForTimeout(1200)
+  assert.equal(await timer.textContent(), paused)
+  await page.getByRole('button', { name: 'Close Settings' }).click()
+  await page.waitForFunction(value => document.querySelector('.timer strong').textContent !== value, paused)
+})

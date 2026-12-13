@@ -1,7 +1,8 @@
-import { useLayoutEffect, useRef, type PointerEvent } from 'react'
+import { useLayoutEffect, useRef, type PointerEvent, type Ref } from 'react'
 import type { Puzzle } from './puzzles'
 
 type Props = {
+  ref?: Ref<SVGSVGElement>
   puzzle: Puzzle
   path: number[]
   won: boolean
@@ -17,7 +18,34 @@ function pathColor(index: number, totalCells: number) {
   return 'color-mix(in srgb, ' + stops[half] + ' ' + (100 - amount) + '%, ' + stops[half + 1] + ')'
 }
 
-export default function Board({ puzzle, path, onMove, won }: Props) {
+const directions: Record<string, Point> = {
+  ArrowLeft: { x: -1, y: 0 }, ArrowRight: { x: 1, y: 0 },
+  ArrowUp: { x: 0, y: -1 }, ArrowDown: { x: 0, y: 1 },
+}
+
+// The SVG is an arrow-key application. Put the map outside that role so
+// screen readers can explore all cells with their native table commands.
+function BoardMap({ puzzle, path }: Pick<Props, 'puzzle' | 'path'>) {
+  const axis = Array.from({ length: puzzle.size }, (_, i) => i)
+  const labels = Array<string>(puzzle.size ** 2).fill('')
+  puzzle.checkpoints.forEach((cell, i) => { labels[cell] = 'Dot ' + (i + 1) })
+  path.forEach((cell, i) => {
+    const prefix = labels[cell] ? labels[cell] + ', ' : ''
+    labels[cell] = prefix + 'Trail step ' + (i + 1) + (i === path.length - 1 ? ', current position' : '')
+  })
+  return <div className="visually-hidden">
+    <table>
+      <caption>Board map</caption>
+      <thead><tr><td/>{axis.map(col => <th key={col} scope="col">Column {col + 1}</th>)}</tr></thead>
+      <tbody>{axis.map(row => <tr key={row}>
+        <th scope="row">Row {row + 1}</th>
+        {axis.map(col => <td key={col}>{labels[row * puzzle.size + col] || 'Empty'}</td>)}
+      </tr>)}</tbody>
+    </table>
+  </div>
+}
+
+export default function Board({ ref, puzzle, path, onMove, won }: Props) {
   const { size, checkpoints } = puzzle
   const bounds = size * 100
   const head = path[path.length - 1]
@@ -78,17 +106,21 @@ export default function Board({ puzzle, path, onMove, won }: Props) {
   const segments = path.slice(1).map((to, index) => ({ from: path[index], to, index }))
 
   return <>
-    <svg className="trail-board" role="application" tabIndex={0}
+    <svg ref={ref} className="trail-board" role="application" tabIndex={0}
       aria-label={puzzle.name + ', ' + size + ' by ' + size + ' puzzle board'}
       aria-describedby="board-position" viewBox={'0 0 ' + bounds + ' ' + bounds}
       onPointerDown={start} onPointerMove={draw} onPointerUp={end}
       onLostPointerCapture={() => { lastSample.current = null }}
       onPointerCancel={() => { lastSample.current = null }}
       onKeyDown={event => {
-        const directions: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -size, ArrowDown: size }
-        if (won || !(event.key in directions)) return
+        if (won || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+        const direction = directions[event.key]
+        if (!direction) return
         event.preventDefault()
-        visit(tip.current + directions[event.key])
+        visit(cellAt({
+          x: tip.current % size + direction.x,
+          y: Math.floor(tip.current / size) + direction.y,
+        }))
       }}>
       <defs>
         <pattern id="cell-grid" patternUnits="userSpaceOnUse" width="100" height="100">
@@ -121,5 +153,6 @@ export default function Board({ puzzle, path, onMove, won }: Props) {
     <span id="board-position" className="visually-hidden" aria-live="polite">
       {won ? 'Trail complete.' : 'Use the arrow keys. Trail ends at ' + location(head) + '. Next is dot ' + (nextLabel + 1) + ' at ' + location(checkpoints[nextLabel]) + '.'}
     </span>
+    <BoardMap puzzle={puzzle} path={path}/>
   </>
 }

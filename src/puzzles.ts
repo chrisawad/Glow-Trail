@@ -47,21 +47,3 @@ export const PUZZLES: Puzzle[] = [{
     solution: [14, 7, 0, 1, 2, 3, 4, 11, 12, 5, 6, 13, 20, 27, 34, 41, 48, 47, 40, 33, 26, 19, 18, 17, 10, 9, 8, 15, 16, 23, 22, 21, 28, 29, 30, 31, 24, 25, 32, 39, 46, 45, 38, 37, 36, 35, 42, 43, 44],
   }
 ]
-
-export function move(p: Puzzle, path: number[], target: number): number[] {
-  const tip = path.at(-1)
-  if (tip === undefined || !Number.isInteger(target) || target < 0 || target >= p.size ** 2) return path
-  const d = Math.abs(tip % p.size - target % p.size) + Math.abs(Math.floor(tip / p.size) - Math.floor(target / p.size))
-  if (d !== 1) return path
-  if (path.at(-2) === target) return path.slice(0, -1)
-  if (path.includes(target)) return path
-  const next = p.checkpoints.find(cell => !path.includes(cell))
-  if (p.checkpoints.includes(target) && target !== next) return path
-  if (target === p.checkpoints.at(-1) && path.length !== p.size ** 2 - 1) return path
-  return [...path, target]
-}
-
-export function hint(p: Puzzle, path: number[]): number[] {
-  if (path.some((cell, i) => cell !== p.solution[i])) return path.slice(0, -1)
-  return path.length === p.solution.length ? path : move(p, path, p.solution[path.length])
-}
