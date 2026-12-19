@@ -70,11 +70,7 @@ function Challenge({ board, back }: { board: number; back: () => void }) {
 
 function ScoreTable({ scores }: { scores: Scores }) {
   const caption = useId()
-  const mine = scores.entries.find(entry => entry.mine)
-  return <>
-    {mine && <p className="score-place">
-      You placed <strong>#{mine.rank}</strong> of {scores.total} in <strong>{scoreTime(mine.elapsedMs)}</strong>.
-    </p>}
+  return (
     <div className="score-table" tabIndex={0} role="region" aria-labelledby={caption}>
       <table>
         <caption id={caption}>Standings for board {scores.board}</caption>
@@ -86,7 +82,7 @@ function ScoreTable({ scores }: { scores: Scores }) {
         </tr>)}</tbody>
       </table>
     </div>
-  </>
+  )
 }
 
 export default function Standings(props: Props) {

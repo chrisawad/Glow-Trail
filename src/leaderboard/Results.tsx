@@ -65,10 +65,9 @@ export function Opening({ game, showScores, close }: {
       if (live.current.run.score !== score) return
       scoreAction({ type: 'promoted', board: result.id, opening: !!solve, elapsedMs: score.elapsedMs })
       if (mounted.current && (solve || !status.canPostOpening)) {
-        showScores(solve ? result.openingPosted
-          ? 'Opening time posted.'
-          : 'Another player added this puzzle first. Your time wasn’t posted.'
-          : unscoredReason(game))
+        showScores(solve && !result.openingPosted
+          ? 'Another player added this puzzle first. Your time wasn’t posted.'
+          : undefined)
       }
     } catch (cause) {
       if (mounted.current) setError(cause instanceof Error ? cause.message : 'Couldn’t add this board. Try again.')

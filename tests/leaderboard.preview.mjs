@@ -63,6 +63,14 @@ const ranked = (page, attempt) => page.locator('.game-page[data-ranked][data-boa
   '"][data-puzzle-id="' + attempt.seed + '"] .game-heading').filter({ hasText: /Leaderboard/i }).waitFor()
 const standings = page => dialog(page, 'Leaderboard')
 
+async function personalResult(page, publicName) {
+  const scores = standings(page)
+  const row = scores.locator('tr.your-entry').filter({ hasText: publicName })
+  await row.waitFor()
+  assert.doesNotMatch(await scores.innerText(), /You placed|Opening time posted\./i)
+  return row
+}
+
 async function hintWarning(page, cells) {
   await button(page, 'Hint').click()
   const warning = dialog(page, 'Use a hint?')
@@ -173,7 +181,9 @@ test('ranked and Standard trails survive switching and reload, with one verified
   assert.equal(mine.name, publicName)
   assert.ok(mine.rank >= 1 && mine.elapsedMs >= 1000)
   const scores = standings(page)
-  await scores.getByRole('table').getByText(publicName).first().waitFor()
+  const row = await personalResult(page, publicName)
+  assert.equal(await row.getByRole('cell').first().innerText(), '#' + mine.rank)
+  assert.match(await row.getByRole('cell').last().innerText(), /^\d+:\d{2}\.\d{3}$/)
   assert.deepEqual((await standard()).path, original.path)
   assert.equal((await standard()).best, original.best)
   await button(scores, 'Challenge').click()
@@ -297,7 +307,8 @@ test('canceling a hint on a fresh shared Standard puzzle preserves its trail and
   assert.equal(body.opening.firstRun, true)
   assert.equal(body.opening.hintsUsed, false)
   assert.ok(body.opening.elapsedMs > 0)
-  await standings(page).getByText(/Opening time/i).first().waitFor()
+  const row = await personalResult(page, publicName)
+  await row.getByText('Opening time', { exact: true }).waitFor()
   assert.equal(await savedName(page), publicName)
 })
 

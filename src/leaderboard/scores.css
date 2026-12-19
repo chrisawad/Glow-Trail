@@ -16,16 +16,7 @@ dialog.standings-dialog[open], dialog.history-dialog[open] {
   outline-offset: 3px;
 }
 .score-note { color: #e3d7eb; line-height: 1.4; }
-.score-place {
-  border: 1px solid #7e6377;
-  border-radius: 13px;
-  background: #4a394f;
-  padding: 10px 12px;
-  text-align: center;
-  font-weight: 700;
-}
-.score-place strong { color: #ffd585; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.score-place strong:last-child, .your-entry td:last-child, .history-result b { color: #9aeacd; }
+.your-entry td:last-child, .history-result b { color: #9aeacd; }
 .score-table {
   min-height: 8rem;
   max-height: 50dvh;
@@ -129,6 +120,5 @@ dialog.standings-dialog[open], dialog.history-dialog[open] {
 }
 @media (max-height: 440px) {
   dialog.standings-dialog[open], dialog.history-dialog[open] { gap: 9px; padding-block: 11px; }
-  .score-place { padding-block: 5px; }
   .score-table, .history-list { min-height: 6rem; }
 }
