@@ -114,7 +114,7 @@ export function Opening({ game, showScores, close }: {
 export function HintWarning({ cancel, confirm }: { cancel: () => void; confirm: () => void }) {
   return <>
     <div className="dialog-head"><span className="reset-symbol"><Icon name="hint"/></span><h1 id="dialog-title">Use a hint?</h1></div>
-    <p className="dialog-copy" id="hint-warning">If you use a hint, your time won’t be recorded on the leaderboard for this game.</p>
+    <p className="dialog-copy" id="hint-warning">Using a hint means your score won’t be saved to the leaderboard for this game.</p>
     <div className="dialog-actions">
       <button className="action main-action" autoFocus onClick={cancel}>Keep playing</button>
       <button className="action" onClick={confirm}>Use hint</button>

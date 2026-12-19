@@ -46,6 +46,16 @@ export function newAttempt({ seed, attempt }: RankedStart): TrailRun {
     score: { seed, finished: false, elapsedMs, ranked: attempt } }
 }
 
+export function hintRisksScore(run: TrailRun): boolean {
+  if (!enabled) return false
+  const { score } = run
+  if (score?.ranked) return !score.rankedForfeit
+  // A fresh Standard trail has no scoring record until the first move.
+  if (!score) return !run.started && run.best === null
+  // Would finishing this trail without a hint qualify for an opening time?
+  return scoring.eligibleOpening({ ...score, finished: true })
+}
+
 export function progressScore(game: Game, run: TrailRun, hinted: boolean) {
   if (!enabled) return
   const { puzzle, run: before } = game

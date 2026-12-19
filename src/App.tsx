@@ -11,7 +11,7 @@ import { usePwa } from './usePwa'
 import { embeddedLaunch, launchPuzzle, replaceGameUrl } from './launchContext'
 import { linkedLeaderboard } from '@chrisawad/leaderboard'
 import { enabled, scoring } from './leaderboard/client'
-import { keys, read, write } from './leaderboard/session'
+import { hintRisksScore, keys, read, write } from './leaderboard/session'
 import ModePicker, { preference } from './leaderboard/ModePicker'
 import Standings from './leaderboard/Standings'
 import History from './leaderboard/History'
@@ -271,7 +271,7 @@ export default function App() {
                   if (run.path.length === 2) board.current?.focus({ preventScroll: true })
                 }
               }}><Icon name="undo"/>Undo</button>
-              <button className="action main-action" onClick={() => activeRank && !forfeited ? setModal('hint') : hint()}><Icon name="hint"/>Hint</button>
+              <button className="action main-action" onClick={() => hintRisksScore(run) ? setModal('hint') : hint()}><Icon name="hint"/>Hint</button>
               <button className="action" disabled={!run.started} onClick={() => {
                 if (!enabled) return setModal('reset')
                 game.reset()

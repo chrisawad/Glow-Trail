@@ -63,6 +63,16 @@ const ranked = (page, attempt) => page.locator('.game-page[data-ranked][data-boa
   '"][data-puzzle-id="' + attempt.seed + '"] .game-heading').filter({ hasText: /Leaderboard/i }).waitFor()
 const standings = page => dialog(page, 'Leaderboard')
 
+async function hintWarning(page, cells) {
+  await button(page, 'Hint').click()
+  const warning = dialog(page, 'Use a hint?')
+  await warning.getByText('Using a hint means your score won’t be saved to the leaderboard for this game.', { exact: true }).waitFor()
+  assert.ok(await button(warning, 'Keep playing').evaluate(control => control === document.activeElement))
+  assert.ok(await button(warning, 'Use hint').isEnabled())
+  await count(page, cells)
+  return warning
+}
+
 async function standardFallback(page) {
   await page.waitForFunction(() => localStorage.getItem('glow-trail.leaderboard.mode') === 'standard')
   await page.getByRole('dialog').waitFor({ state: 'hidden' })
@@ -135,8 +145,8 @@ test('ranked and Standard trails survive switching and reload, with one verified
   await ranked(page, start)
   await count(page, 3)
 
-  await button(page, 'Hint').click()
-  await button(page, 'Keep playing').click()
+  const warning = await hintWarning(page, 3)
+  await button(warning, 'Keep playing').click()
   await count(page, 3)
   const clock = page.locator('.timer strong')
   await clock.waitFor()
@@ -215,8 +225,8 @@ test('a lost start retries the same attempt and an empty queue on Next starts St
   await ranked(page, next)
   const finishes = []
   page.on('request', request => { if (request.url() === api + 'finish') finishes.push(request.postDataJSON()) })
-  await button(page, 'Hint').click()
-  await button(page, 'Use hint').click()
+  const warning = await hintWarning(page, 1)
+  await button(warning, 'Use hint').click()
   await count(page, 2)
   await page.reload()
   await page.locator('.game-heading').filter({ hasText: /Unranked/i }).waitFor()
@@ -241,7 +251,7 @@ test('a lost start retries the same attempt and an empty queue on Next starts St
   assert.deepEqual(finishes, [])
 })
 
-test('an empty queue on a first visit starts Standard without a name or mode prompt', async t => {
+test('an empty queue starts Standard immediately and confirmed hints allow promotion without a score', async t => {
   const page = await newPlayerPage(t)
   const starts = []
   page.on('request', request => { if (request.url() === api + 'start') starts.push(request.postDataJSON()) })
@@ -250,15 +260,32 @@ test('an empty queue on a first visit starts Standard without a name or mode pro
   const fallback = await standardFallback(page)
   await play(page, fallback.solution.slice(0, 2))
   await count(page, 2)
+  const warning = await hintWarning(page, 2)
+  await button(warning, 'Use hint').click()
+  await count(page, 3)
+  await button(page, 'Hint').click()
+  await count(page, 4)
+  await page.reload()
+  await count(page, 4)
+  await button(page, 'Hint').click()
+  await count(page, 5)
+  const { body, result } = await responseFor(page, 'publish', () => play(page, fallback.solution.slice(4)))
+  assert.equal(body.seed, fallback.id)
+  assert.equal(body.opening, undefined)
+  await standings(page).getByText(/because you used a hint/i).waitFor()
+  await standings(page).getByText('No times posted yet for board ' + result.id + '.').waitFor()
   assert.equal(await savedName(page), null)
   assert.deepEqual(starts, [])
 })
 
-test('solving a fresh shared Standard puzzle promotes its board and posts a validated opening time', async t => {
+test('canceling a hint on a fresh shared Standard puzzle preserves its trail and opening time eligibility', async t => {
   const id = 'random-v1-' + randomBytes(4).toString('hex')
   const page = await player(t, '#puzzle=' + id)
   const { solution, name: title } = puzzleById(id)
   await page.getByRole('heading', { name: title, exact: true }).waitFor()
+  const warning = await hintWarning(page, 1)
+  await button(warning, 'Keep playing').click()
+  await count(page, 1)
   const { result: board } = await responseFor(page, 'publish', () => play(page, solution))
   const publicName = name('Opening')
   await page.getByLabel('Public name').fill(publicName)
