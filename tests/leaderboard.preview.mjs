@@ -26,7 +26,7 @@ before(async () => {
 })
 after(async () => { await browser?.close() })
 
-async function player(t, hash = '', viewport = { width: 390, height: 844 }) {
+async function newPlayerPage(t, viewport = { width: 390, height: 844 }) {
   const context = await browser.newContext({ reducedMotion: 'reduce', viewport, serviceWorkers: 'block' })
   const errors = []
   t.after(async () => {
@@ -43,6 +43,11 @@ async function player(t, hash = '', viewport = { width: 390, height: 844 }) {
   const page = await context.newPage()
   page.on('pageerror', error => errors.push(error.message))
   page.setDefaultTimeout(15000)
+  return page
+}
+
+async function player(t, hash = '', viewport) {
+  const page = await newPlayerPage(t, viewport)
   await page.goto(origin + '/' + hash)
   return page
 }
@@ -57,6 +62,15 @@ const count = (page, value) => page.locator('progress[aria-label="Cells filled"]
 const ranked = (page, attempt) => page.locator('.game-page[data-ranked][data-board-id="' + attempt.board +
   '"][data-puzzle-id="' + attempt.seed + '"] .game-heading').filter({ hasText: /Leaderboard/i }).waitFor()
 const standings = page => dialog(page, 'Leaderboard')
+
+async function standardFallback(page) {
+  await page.waitForFunction(() => localStorage.getItem('glow-trail.leaderboard.mode') === 'standard')
+  await page.getByRole('dialog').waitFor({ state: 'hidden' })
+  await count(page, 1)
+  assert.equal(await page.evaluate(() => localStorage.getItem('glow-trail.leaderboard.request')), null)
+  const game = page.locator('.game-page:not([data-ranked])')
+  return puzzleById(await game.getAttribute('data-puzzle-id'))
+}
 
 async function responseFor(page, endpoint, trigger, matches = () => true) {
   const [response] = await Promise.all([
@@ -172,7 +186,7 @@ test('ranked and Standard trails survive switching and reload, with one verified
   await history.getByRole('button', { name: /Board \d+/i }).first().waitFor()
 })
 
-test('a lost start response retries the same attempt and only an explicit empty queue falls back to Standard', async t => {
+test('a lost start retries the same attempt and an empty queue on Next starts Standard and promotes the solve', async t => {
   const page = await player(t, '', { width: 820, height: 1180 })
   await page.getByRole('checkbox', { name: preference }).check()
   const publicName = name('Retry')
@@ -185,7 +199,7 @@ test('a lost start response retries the same attempt and only an explicit empty 
   }, { times: 1 })
   await enterName(page, publicName)
   await button(page, 'Retry').waitFor()
-  assert.equal(await page.getByRole('heading', { name: 'All caught up' }).count(), 0)
+  assert.ok(await button(page, 'Standard').isEnabled())
   const { body, result: recovered } = await responseFor(page, 'start', () => button(page, 'Retry').click())
   assert.equal(body.requestId, lost.id)
   assert.equal(recovered.id, lost.id)
@@ -214,9 +228,30 @@ test('a lost start response retries the same attempt and only an explicit empty 
     status: 409, json: { error: 'Queue empty', code: 'caught_up' },
   }), { times: 1 })
   await button(standings(page), 'Next').click()
-  await page.getByRole('heading', { name: 'All caught up' }).waitFor()
-  await button(page, 'Standard').click()
-  await page.locator('.trail-board').waitFor()
+  const fallback = await standardFallback(page)
+  assert.notEqual(fallback.id, next.seed)
+  assert.notEqual(fallback.id, recovered.seed)
+  const { body: promotion, result: board } = await responseFor(page, 'publish', () => play(page, fallback.solution))
+  assert.equal(promotion.seed, fallback.id)
+  assert.equal(promotion.name, publicName)
+  assert.deepEqual(promotion.opening.path, fallback.solution)
+  assert.equal(board.openingPosted, true)
+  const table = standings(page).getByRole('table', { name: 'Standings for board ' + board.id })
+  await table.getByRole('row').filter({ hasText: publicName }).getByText('Opening time').waitFor()
+  assert.deepEqual(finishes, [])
+})
+
+test('an empty queue on a first visit starts Standard without a name or mode prompt', async t => {
+  const page = await newPlayerPage(t)
+  const starts = []
+  page.on('request', request => { if (request.url() === api + 'start') starts.push(request.postDataJSON()) })
+  await page.route(api + 'available', route => route.fulfill({ json: { available: false } }))
+  await responseFor(page, 'available', () => page.goto(origin + '/'))
+  const fallback = await standardFallback(page)
+  await play(page, fallback.solution.slice(0, 2))
+  await count(page, 2)
+  assert.equal(await savedName(page), null)
+  assert.deepEqual(starts, [])
 })
 
 test('solving a fresh shared Standard puzzle promotes its board and posts a validated opening time', async t => {
@@ -270,7 +305,6 @@ test('a failed availability check keeps Retry and Standard available', async t =
   await button(page, 'Game modes').click()
   await button(page, 'Retry').waitFor()
   assert.ok(await button(page, 'Standard').isEnabled())
-  assert.equal(await page.getByRole('heading', { name: 'All caught up' }).count(), 0)
   await button(page, 'Retry').click()
   await button(page, 'Leaderboard').waitFor()
   await button(page, 'Standard').click()

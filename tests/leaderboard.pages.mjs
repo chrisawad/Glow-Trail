@@ -6,10 +6,11 @@ import { chromium } from 'playwright-core'
 // Exercise the exact Pages artifact at its real origin without sending
 // requests to a deployed service or adding test records to the leaderboard.
 test('Pages offers ranked play and opens a public challenge on the configured Worker', async t => {
-  const api = new URL(process.env.VITE_LEADERBOARD_API)
+  const api = new URL(process.env.VITE_LEADERBOARD_API.replace(/\/?$/, '/'))
   assert.equal(api.protocol, 'https:')
   const pages = new URL('https://chrisawad.github.io/Glow-Trail/')
-  const board = new URL('boards/1?offset=0', api.href.replace(/\/?$/, '/'))
+  const board = new URL('boards/1?offset=0', api)
+  const available = new URL('available', api)
   const root = resolve('dist/client')
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH })
   t.after(() => browser.close())
@@ -18,6 +19,12 @@ test('Pages offers ranked play and opens a public challenge on the configured Wo
   await context.route('**/*', route => {
     const request = route.request()
     const url = new URL(request.url())
+    if (request.method() === 'POST' && url.href === available.href) {
+      return route.fulfill({
+        headers: { 'access-control-allow-origin': pages.origin },
+        json: { available: true },
+      })
+    }
     if (request.method() !== 'GET') return route.abort()
     if (url.href === board.href && !request.headers().authorization) {
       return route.fulfill({

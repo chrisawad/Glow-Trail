@@ -27,8 +27,12 @@ export function puzzleById(id: string): Puzzle {
 
 export function nextPuzzle(book: string[], index: number): Puzzle {
   if (index + 1 < book.length) return puzzleById(book[index + 1])
+  return newRandomPuzzle(book)
+}
+
+export function newRandomPuzzle(exclude: readonly string[]): Puzzle {
   let seed = crypto.getRandomValues(new Uint32Array(1))[0]
-  const used = new Set(book)
+  const used = new Set(exclude)
   while (used.has(generatedId(seed))) seed = (seed + 1) >>> 0
   return puzzleById(generatedId(seed))
 }

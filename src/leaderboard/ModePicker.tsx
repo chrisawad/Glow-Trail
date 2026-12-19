@@ -21,22 +21,22 @@ type Props = {
   automatic: boolean
   resume: boolean
   standard: () => void
+  caughtUp: () => void
   start: (next?: RankedStart) => void
   close: () => void
   history: () => void
 }
 
-type View = 'checking' | 'choose' | 'name' | 'starting' | 'caught_up' | 'failed'
+type View = 'checking' | 'choose' | 'name' | 'starting' | 'failed'
 
-export default function ModePicker({ first, changeFirst, automatic, resume, standard, start, close, history }: Props) {
+export default function ModePicker({ first, changeFirst, automatic, resume, standard, caughtUp, start, close, history }: Props) {
   const [auto] = useState(() => automatic && first)
   const [name, setName] = useState(leaderboard.savedName)
   const [view, setView] = useState<View>(resume || !navigator.onLine ? 'choose' : 'checking')
   const [error, setError] = useState('')
-  const [{ requestId, recovering }] = useState(() => {
+  const [requestId] = useState(() => {
     const previous = read(keys.request)
-    const recovering = !!previous && /^[a-f0-9]{64}$/.test(previous)
-    return { requestId: recovering ? previous : randomKey(), recovering }
+    return previous && /^[a-f0-9]{64}$/.test(previous) ? previous : randomKey()
   })
   const sequence = useRef(0)
   const retryName = useRef<string | undefined>(undefined)
@@ -44,22 +44,21 @@ export default function ModePicker({ first, changeFirst, automatic, resume, stan
   async function request(publicName?: string) {
     const id = ++sequence.current
     retryName.current = publicName
-    setView(publicName ? 'starting' : 'checking')
+    const startName = publicName || (auto && leaderboard.savedName())
+    setView(startName ? 'starting' : 'checking')
     setError('')
     try {
-      // A lost response must not allocate another board or reset the clock.
-      if (!write(keys.request, requestId)) throw new Error('Enable browser storage to save leaderboard games.')
-      const result = publicName
-        ? await leaderboard.startRanked(requestId, publicName).then(start => start
-          ? { kind: 'ranked', start } as const : { kind: 'caught_up' } as const)
-        : await leaderboard.checkQueue(requestId, auto)
+      // Only a start can allocate a board. Keep its ID if the response is lost.
+      if (startName && !write(keys.request, requestId)) throw new Error('Enable browser storage to save leaderboard games.')
+      const result = await checkQueue(requestId, auto, publicName)
       if (sequence.current !== id) return
       if (result.kind === 'ranked') {
         start(result.start)
         write(keys.request, null)
+      } else if (result.kind === 'caught_up') {
+        write(keys.request, null)
+        caughtUp()
       } else {
-        // A successful availability check alone has no attempt to recover.
-        if (!recovering || result.kind === 'caught_up') write(keys.request, null)
         setView(result.kind)
       }
     } catch (cause) {
@@ -85,7 +84,7 @@ export default function ModePicker({ first, changeFirst, automatic, resume, stan
   }
 
   const waiting = view === 'checking' || view === 'starting'
-  const heading = view === 'name' ? 'Your leaderboard name' : view === 'caught_up' ? 'All caught up' : 'Choose your game'
+  const heading = view === 'name' ? 'Your leaderboard name' : 'Choose your game'
   return <>
     <div className="dialog-head">
       <h1 id="dialog-title">{heading}</h1>
@@ -96,7 +95,6 @@ export default function ModePicker({ first, changeFirst, automatic, resume, stan
       <button className="action main-action" disabled={!name.trim()}>Start leaderboard game</button>
       <button className="action" type="button" onClick={() => setView('choose')}>Back</button>
     </form> : <>
-      {view === 'caught_up' && <p className="dialog-copy">You’ve played every available leaderboard puzzle. Keep playing in Standard.</p>}
       {waiting && <p className="dialog-copy" role="status">{view === 'starting' ? 'Starting your game…' : 'Checking for a leaderboard puzzle…'}</p>}
       {view === 'failed' && <div className="mode-error">
         <p role="alert">{error}</p>
@@ -120,4 +118,17 @@ export default function ModePicker({ first, changeFirst, automatic, resume, stan
       </div>
     </>}
   </>
+}
+
+async function checkQueue(requestId: string, auto: boolean, publicName?: string) {
+  if (publicName) {
+    const start = await leaderboard.startRanked(requestId, publicName)
+    return start ? { kind: 'ranked', start } as const : { kind: 'caught_up' } as const
+  }
+  // The shared chooser normally skips availability for unnamed players.
+  // Check before asking for a name so an empty queue goes straight to play.
+  if (!auto && !leaderboard.savedName()) {
+    return await leaderboard.available(requestId) ? { kind: 'choose' } as const : { kind: 'caught_up' } as const
+  }
+  return leaderboard.checkQueue(requestId, auto)
 }

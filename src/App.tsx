@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import Board from './Board'
 import { Icon, Mark } from './Icons'
 import type { Puzzle } from './puzzles'
-import { nextPuzzle } from './puzzleBook'
+import { newRandomPuzzle, nextPuzzle } from './puzzleBook'
 import PuzzleBook from './components/PuzzleBook'
 import GameTimer from './components/GameTimer'
 import { formatTime, useGame } from './useGame'
@@ -313,6 +313,7 @@ export default function App() {
       {modal === 'share' && <Share puzzle={puzzle} close={close}/>}
       {modal === 'modes' && <ModePicker first={first} changeFirst={changeFirst} automatic={modeEntry !== 'manual'}
         resume={game.canResume} standard={standard} close={close} history={showHistory}
+        caughtUp={() => select(newRandomPuzzle([...game.book, puzzle.id]))}
         start={start => { celebration.stop(); game.playRanked(start); setMessage(''); close() }}/>}
       {modal === 'hint' && <HintWarning cancel={close} confirm={() => { close(); hint() }}/>}
       {modal === 'opening' && score && <Opening game={game} showScores={showScores} close={close}/>}
