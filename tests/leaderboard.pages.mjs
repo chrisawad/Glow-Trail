@@ -1,0 +1,42 @@
+import assert from 'node:assert/strict'
+import { resolve, sep } from 'node:path'
+import { test } from 'node:test'
+import { chromium } from 'playwright-core'
+
+// Exercise the exact Pages artifact at its real origin without sending
+// requests to a deployed service or adding test records to the leaderboard.
+test('Pages offers ranked play and opens a public challenge on the configured Worker', async t => {
+  const api = new URL(process.env.VITE_LEADERBOARD_API)
+  assert.equal(api.protocol, 'https:')
+  const pages = new URL('https://chrisawad.github.io/Glow-Trail/')
+  const board = new URL('boards/1?offset=0', api.href.replace(/\/?$/, '/'))
+  const root = resolve('dist/client')
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH })
+  t.after(() => browser.close())
+  const context = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 390, height: 844 } })
+  await context.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true }))
+  await context.route('**/*', route => {
+    const request = route.request()
+    const url = new URL(request.url())
+    if (request.method() !== 'GET') return route.abort()
+    if (url.href === board.href && !request.headers().authorization) {
+      return route.fulfill({
+        headers: { 'access-control-allow-origin': pages.origin },
+        json: { board: 1, total: 0, entries: [] },
+      })
+    }
+    if (url.origin !== pages.origin || !url.pathname.startsWith(pages.pathname)) return route.abort()
+    const path = resolve(root, url.pathname.slice(pages.pathname.length) || 'index.html')
+    return path.startsWith(root + sep) ? route.fulfill({ path }) : route.abort()
+  })
+  const home = await context.newPage()
+  await home.goto(pages.href)
+  await home.getByRole('button', { name: 'Leaderboard', exact: true }).click()
+  await home.getByLabel('Public name').waitFor()
+  const guest = await context.newPage()
+  await guest.goto(pages.href + '#leaderboard=1')
+  await guest.getByText('No times posted yet for board 1.').waitFor()
+  await guest.getByRole('button', { name: 'Challenge', exact: true }).click()
+  assert.equal(await guest.getByLabel('Board leaderboard link').inputValue(),
+    'https://glowtrail.chrisawad.com/#leaderboard=1')
+})

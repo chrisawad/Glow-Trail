@@ -1,0 +1,109 @@
+.with-modes .mode-button {
+  color: #ffda90;
+  background: #503c59;
+  border: 1px solid #81627c;
+}
+.mode-button span { display: none; }
+@media (orientation: portrait) and (min-width: 700px) {
+  .with-modes .mode-button { display: flex; gap: 8px; width: auto; padding-inline: 14px; }
+  .mode-button span { display: inline; }
+}
+@media (orientation: portrait) and (max-width: 570px) {
+  .with-modes .nav-inner { padding-inline: 12px; gap: 6px; }
+  .with-modes .book-button { width: 39px; padding: 0; }
+  .with-modes .book-button span { display: none; }
+  .with-modes .nav-tools { gap: 1px; }
+  .with-modes .brand { white-space: nowrap; font-size: clamp(1.1rem, 5.7vw, 1.55rem); }
+}
+@media (orientation: portrait) and (max-width: 365px) {
+  .with-modes .brand svg { display: none; }
+  .with-modes .nav-inner { padding-inline: 7px; }
+}
+@media (orientation: portrait) and (max-width: 315px) {
+  .with-modes .brand span { display: none; }
+  .with-modes .brand svg { display: block; }
+}
+.game-page[data-ranked] .timer {
+  border-color: #b98b64;
+  background: #473448;
+  color: #ffda90;
+}
+.game-page[data-ranked] .timer-label { color: #ffe5b7; }
+.game-page[data-ranked] .puzzle-id { color: #ffd585; letter-spacing: .075em; }
+.game-page[data-ranked] h1 { overflow-wrap: anywhere; }
+.game-page[data-ranked] .timer { flex-shrink: 0; }
+@media (orientation: portrait) and (max-width: 450px) {
+  .game-page[data-ranked] .timer-icon { display: none; }
+  .game-page[data-ranked] .game-heading h1 { font-size: clamp(1.55rem, 6vw, 2rem); }
+}
+dialog:is(.modes-dialog, .opening-dialog, .hint-dialog) {
+  margin: auto;
+  max-height: calc(100dvh - 24px);
+  padding: clamp(16px, 4vw, 26px);
+  background: radial-gradient(ellipse at 5% 0%, #4b3d60, transparent 75%), #39314c;
+}
+.modes-dialog .dialog-head { margin-bottom: 19px; }
+:is(.modes-dialog, .opening-dialog) .dialog-head h1 { font-size: clamp(1.45rem, 6.6vw, 1.87rem); }
+.play-options { display: grid; gap: 12px; }
+.play-choice {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 17px 14px;
+  color: var(--cream);
+  background: #312b46;
+  border: 1px solid #7a678c;
+  border-radius: 17px;
+  text-align: left;
+}
+.play-choice > span:first-child {
+  display: inline-grid;
+  flex-shrink: 0;
+  width: 46px;
+  height: 46px;
+  place-items: center;
+  border-radius: 14px;
+  background: #294a51;
+  color: #79f2cd;
+}
+.play-choice strong { display: block; font: 560 1.28rem/1.12 var(--heading); }
+.play-choice small { display: block; margin-top: 4px; color: #eadfed; font-size: .89rem; font-weight: 600; }
+.play-ranked { background: #60417a; border-color: #a980c3; }
+.play-ranked > span:first-child { background: #513652; color: #ffda90; }
+@media (hover: hover) {
+  .play-choice:hover { border-color: #ffda90; filter: brightness(1.12); }
+}
+.mode-preference {
+  display: flex; align-items: center; gap: 11px;
+  cursor: pointer; font-weight: 700; line-height: 1.3;
+  margin-top: 10px; min-height: 56px; font-size: .95rem;
+}
+.mode-preference input { width: 20px; height: 20px; flex: none; accent-color: #ffce84; }
+.mode-links { border-top: 1px solid #594962; display: flex; justify-content: space-between; gap: 8px; padding-top: 8px; margin-bottom: -7px; }
+.mode-links button {
+  display: flex; align-items: center; gap: 7px; padding: 4px 1px;
+  min-height: 40px; color: #ffda90; background: none; border: 0; font-size: .93rem;
+  overflow-wrap: anywhere; text-align: left;
+}
+.name-form { display: grid; gap: 10px; min-width: 0; }
+.name-form p { color: #e1d7ee; font-size: .95rem; line-height: 1.4; }
+.name-form .field-label, .name-form .share-input { margin: 0; }
+.name-form .share-input { min-width: 0; padding: 11px 12px; }
+.name-form .action { width: 100%; }
+.name-form #name-help { margin: -3px 0 6px; font-size: .88rem; }
+.mode-error { margin: 16px 0; line-height: 1.45; color: #ffd2b6; }
+.mode-error .action { margin: 10px 8px 0 0; }
+.opening-time { display: flex; align-items: center; gap: 7px; color: #ffda90; margin: 15px 0; }
+.opening-time strong { margin-left: auto; }
+.hint-dialog .dialog-head { justify-content: start; }
+.settings-dialog .switch { flex-shrink: 0; }
+@media (orientation: landscape) and (max-height: 480px) {
+  dialog.modes-dialog { width: min(590px, calc(100% - 30px)); padding: 14px 18px; }
+  .modes-dialog .dialog-head { margin-bottom: 10px; }
+  .play-options { grid-auto-flow: column; grid-auto-columns: 1fr; }
+  .play-choice { padding: 11px 10px; gap: 9px; }
+  .play-choice > span:first-child { width: 36px; height: 38px; }
+  .mode-preference { margin: 0; min-height: 45px; }
+  .modes-dialog .name-form { grid-template-columns: 1fr 1fr; gap: 6px; }
+  .modes-dialog .name-form :is(input, label, p) { grid-column: 1/-1; }
+}

@@ -8,9 +8,10 @@
     "dev": "vite --host 0.0.0.0",
     "build": "tsc -b && vite build && node scripts/build-worker.mjs",
     "preview": "vite preview",
-    "test": "node --experimental-strip-types --test \"tests/*.test.mjs\""
+    "test": "node --experimental-strip-types --import ./scripts/leaderboard-types.mjs --test \"tests/*.test.mjs\""
   },
   "dependencies": {
+    "@chrisawad/leaderboard": "github:chrisawad/Queens#82aec5c8240d3872f0d31de8b3ae8fd65a8d23a9&path:/src/leaderboard",
     "@fontsource-variable/fredoka": "^5.3.0",
     "@fontsource-variable/nunito": "^5.3.0",
     "@types/react": "latest",

@@ -8,6 +8,9 @@ importers:
 
   .:
     dependencies:
+      '@chrisawad/leaderboard':
+        specifier: github:chrisawad/Queens#82aec5c8240d3872f0d31de8b3ae8fd65a8d23a9&path:/src/leaderboard
+        version: https://codeload.github.com/chrisawad/Queens/tar.gz/82aec5c8240d3872f0d31de8b3ae8fd65a8d23a9#path:/src/leaderboard
       '@fontsource-variable/fredoka':
         specifier: ^5.3.0
         version: 5.3.0
@@ -47,6 +50,10 @@ importers:
         version: 1.65.1
 
 packages:
+
+  '@chrisawad/leaderboard@https://codeload.github.com/chrisawad/Queens/tar.gz/82aec5c8240d3872f0d31de8b3ae8fd65a8d23a9#path:/src/leaderboard':
+    resolution: {gitHosted: true, path: /src/leaderboard, tarball: https://codeload.github.com/chrisawad/Queens/tar.gz/82aec5c8240d3872f0d31de8b3ae8fd65a8d23a9}
+    version: 1.0.0
 
   '@fontsource-variable/fredoka@5.3.0':
     resolution: {integrity: sha512-13w98iw2RcmYfZQRZPLSu+0YJK3HHm5A2XrpU26moFIAePmfiKfvkmEJUgkc8r5GNR+pbDijOueS1KdGAMAWmQ==}
@@ -513,6 +520,8 @@ packages:
         optional: true
 
 snapshots:
+
+  '@chrisawad/leaderboard@https://codeload.github.com/chrisawad/Queens/tar.gz/82aec5c8240d3872f0d31de8b3ae8fd65a8d23a9#path:/src/leaderboard': {}
 
   '@fontsource-variable/fredoka@5.3.0': {}
 

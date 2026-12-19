@@ -15,14 +15,14 @@ type Props = {
 
 const pageSize = 16
 
-function Miniature({ puzzle }: { puzzle?: Puzzle }) {
+export function Miniature({ puzzle }: { puzzle?: Puzzle }) {
   if (!puzzle) return <svg className="miniature" viewBox="0 0 1 1" aria-hidden="true"/>
   return <svg className="miniature" viewBox={'0 0 ' + puzzle.size + ' ' + puzzle.size} aria-hidden="true">
     {puzzle.checkpoints.map((cell, index) => <circle key={cell} cx={cell % puzzle.size + .5} cy={Math.floor(cell / puzzle.size) + .5} r={index === 0 ? .47 : .28} fill={index === 0 ? '#F05C86' : '#534461'}/>)}
   </svg>
 }
 
-function usePreviews(ids: string[]) {
+export function usePreviews(ids: string[]) {
   const [previews, setPreviews] = useState(new Map<string, Puzzle | undefined>())
 
   useLayoutEffect(() => {

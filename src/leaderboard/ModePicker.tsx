@@ -1,0 +1,123 @@
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { randomKey } from '@chrisawad/leaderboard'
+import { Icon } from '../Icons'
+import { leaderboard } from './client'
+import { keys, read, write, type RankedStart } from './session'
+
+export const preference = 'Always play leaderboard games first'
+
+export function PublicName({ value, change }: { value: string; change: (name: string) => void }) {
+  return <>
+    <label htmlFor="public-name" className="field-label">Public name</label>
+    <input id="public-name" className="share-input" required maxLength={24} autoFocus autoComplete="nickname"
+      value={value} onChange={e => change(e.target.value)} aria-describedby="name-help"/>
+    <p id="name-help">Shown beside your time and remembered in this browser.</p>
+  </>
+}
+
+type Props = {
+  first: boolean
+  changeFirst: (first: boolean) => void
+  automatic: boolean
+  resume: boolean
+  standard: () => void
+  start: (next?: RankedStart) => void
+  close: () => void
+  history: () => void
+}
+
+type View = 'checking' | 'choose' | 'name' | 'starting' | 'caught_up' | 'failed'
+
+export default function ModePicker({ first, changeFirst, automatic, resume, standard, start, close, history }: Props) {
+  const [auto] = useState(() => automatic && first)
+  const [name, setName] = useState(leaderboard.savedName)
+  const [view, setView] = useState<View>(resume || !navigator.onLine ? 'choose' : 'checking')
+  const [error, setError] = useState('')
+  const [{ requestId, recovering }] = useState(() => {
+    const previous = read(keys.request)
+    const recovering = !!previous && /^[a-f0-9]{64}$/.test(previous)
+    return { requestId: recovering ? previous : randomKey(), recovering }
+  })
+  const sequence = useRef(0)
+  const retryName = useRef<string | undefined>(undefined)
+
+  async function request(publicName?: string) {
+    const id = ++sequence.current
+    retryName.current = publicName
+    setView(publicName ? 'starting' : 'checking')
+    setError('')
+    try {
+      // A lost response must not allocate another board or reset the clock.
+      if (!write(keys.request, requestId)) throw new Error('Enable browser storage to save leaderboard games.')
+      const result = publicName
+        ? await leaderboard.startRanked(requestId, publicName).then(start => start
+          ? { kind: 'ranked', start } as const : { kind: 'caught_up' } as const)
+        : await leaderboard.checkQueue(requestId, auto)
+      if (sequence.current !== id) return
+      if (result.kind === 'ranked') {
+        start(result.start)
+        write(keys.request, null)
+      } else {
+        // A successful availability check alone has no attempt to recover.
+        if (!recovering || result.kind === 'caught_up') write(keys.request, null)
+        setView(result.kind)
+      }
+    } catch (cause) {
+      if (sequence.current !== id) return
+      setError(cause instanceof Error ? cause.message : 'Couldn’t check the leaderboard.')
+      setView('failed')
+    }
+  }
+
+  const initialCheck = useEffectEvent(() => {
+    if (resume && auto) start()
+    else if (view === 'checking') void request()
+  })
+  useEffect(() => {
+    initialCheck()
+    return () => { sequence.current++ }
+  }, [])
+
+  function ranked() {
+    if (resume) start()
+    else if (name.trim()) void request(name.trim())
+    else setView('name')
+  }
+
+  const waiting = view === 'checking' || view === 'starting'
+  const heading = view === 'name' ? 'Your leaderboard name' : view === 'caught_up' ? 'All caught up' : 'Choose your game'
+  return <>
+    <div className="dialog-head">
+      <h1 id="dialog-title">{heading}</h1>
+      <button className="close-button" aria-label="Close game modes" onClick={close}><Icon name="close"/></button>
+    </div>
+    {view === 'name' ? <form className="name-form" onSubmit={e => { e.preventDefault(); void request(name.trim()) }}>
+      <PublicName value={name} change={setName}/>
+      <button className="action main-action" disabled={!name.trim()}>Start leaderboard game</button>
+      <button className="action" type="button" onClick={() => setView('choose')}>Back</button>
+    </form> : <>
+      {view === 'caught_up' && <p className="dialog-copy">You’ve played every available leaderboard puzzle. Keep playing in Standard.</p>}
+      {waiting && <p className="dialog-copy" role="status">{view === 'starting' ? 'Starting your game…' : 'Checking for a leaderboard puzzle…'}</p>}
+      {view === 'failed' && <div className="mode-error">
+        <p role="alert">{error}</p>
+        <button className="action main-action" onClick={() => void request(retryName.current)}>Retry</button>
+        {retryName.current && <button className="action" onClick={() => setView('name')}>Edit name</button>}
+      </div>}
+      <div className="play-options">
+        <button className="play-choice" aria-label="Standard" onClick={standard} disabled={view === 'starting'}>
+          <span><Icon name="grid" size={25}/></span>
+          <span><strong>Standard</strong><small>Play at your pace, with hints.</small></span>
+        </button>
+        {view === 'choose' && <button className="play-choice play-ranked" aria-label="Leaderboard" onClick={ranked}>
+          <span><Icon name="trophy" size={26}/></span>
+          <span><strong>Leaderboard</strong><small>{resume ? 'Resume your timed trail.' : 'Race the clock on the next puzzle.'}</small></span>
+        </button>}
+      </div>
+      <label className="mode-preference"><input type="checkbox" checked={first} onChange={e => changeFirst(e.target.checked)}/>{preference}</label>
+      <div className="mode-links">
+        <button onClick={history}><Icon name="clock" size={16}/>History</button>
+        {name && !waiting && !resume && view === 'choose' && <button onClick={() => setView('name')}>Play as {name}</button>}
+      </div>
+    </>}
+  </>
+}

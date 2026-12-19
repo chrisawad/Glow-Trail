@@ -8,7 +8,15 @@ import GameTimer from './components/GameTimer'
 import { formatTime, useGame } from './useGame'
 import { useCelebration } from './useCelebration'
 import { usePwa } from './usePwa'
-import { embeddedLaunch } from './launchContext'
+import { embeddedLaunch, launchPuzzle, replaceGameUrl } from './launchContext'
+import { linkedLeaderboard } from '@chrisawad/leaderboard'
+import { enabled, scoring } from './leaderboard/client'
+import { keys, read, write } from './leaderboard/session'
+import ModePicker, { preference } from './leaderboard/ModePicker'
+import Standings from './leaderboard/Standings'
+import History from './leaderboard/History'
+import { Opening, HintWarning, unscoredReason, useVerification } from './leaderboard/Results'
+import './leaderboard/play.css'
 import { Install, Settings, Share, Update, trailColors, type BoardSide, type TrailColor, type Panel } from './GameDialogs'
 
 function NightSky() {
@@ -58,7 +66,12 @@ function Progress({ label, shortLabel, value, total, variant }: {label: string; 
 }
 
 export default function App() {
-  const [modal, setModal] = useState<Panel>(null)
+  const [shared, setShared] = useState(() => enabled ? linkedLeaderboard() : null)
+  const [modal, setModal] = useState<Panel>(shared ? 'standings' : null)
+  const [historyBoard, setHistoryBoard] = useState<number>()
+  const [first, setFirst] = useState(() => read(keys.first) === 'true')
+  const [modeEntry, setModeEntry] = useState<'initial' | 'manual' | 'next'>('initial')
+  const [notice, setNotice] = useState('')
   const [message, setMessage] = useState('')
   const [color, setTrailColor] = useState<TrailColor>(() => {
     try { return trailColors.find(name => name === localStorage.getItem('glow-trail.color')) ?? 'Sunset' }
@@ -74,8 +87,23 @@ export default function App() {
   const offeredUpdateVisit = useRef<number | null>(null)
   const offeredInstallVisit = useRef<number | null>(null)
   const automaticInstall = useRef(false)
-  const game = useGame(modal !== null, celebration.play)
-  const { puzzle, run, won } = game
+  const game = useGame(modal !== null, () => {
+    celebration.play()
+    if (enabled) setPendingResult(true)
+  })
+  const { puzzle, run, won, ranked } = game
+  const score = run.score
+  const verify = useVerification(game)
+  // A reload can interrupt the final request after the path is safely saved.
+  const [pendingResult, setPendingResult] = useState(() =>
+    enabled && !shared && !launchPuzzle && won && navigator.onLine &&
+    (!!verify || !!score && !ranked && !score.promoted && !score.dismissedPromotion))
+  const boardId = shared ?? historyBoard ?? ranked?.board ?? score?.promoted
+  const [initialChoice, setInitialChoice] = useState(() =>
+    enabled && !launchPuzzle && !shared && (!ranked || won) && navigator.onLine &&
+    ((!run.started && !read(keys.mode)) || !!read(keys.request)))
+  const activeRank = Boolean(ranked && !won)
+  const forfeited = !!score?.rankedForfeit
   const board = useRef<SVGSVGElement>(null)
   const previous = useRef({ id: puzzle.id, won, started: run.started })
   useLayoutEffect(() => {
@@ -110,6 +138,7 @@ export default function App() {
       }
       offeredInstallVisit.current = pwa.installVisit
     }
+    if (!modal && (pendingResult || activeRank)) return
     if (modal && !(modal === 'install' && automaticInstall.current && !pwa.busy && !embeddedLaunch)) return
     const offerHelp = !modal && pwa.offerInstall && offeredInstallVisit.current !== pwa.installVisit
     const offerUpdate = pwa.update && offeredUpdateVisit.current !== pwa.visit
@@ -119,9 +148,30 @@ export default function App() {
     } else if (offerUpdate) {
       // For embedded players, let their installation check finish (or time out) first.
       if (!embeddedLaunch || pwa.offerInstall || pwa.installed) setModal('update')
+    } else if (!modal && initialChoice && pwa.checkedForUpdate && (pwa.installed || pwa.offerInstall)) {
+      setInitialChoice(false)
+      setModal('modes')
     }
-  }, [pwa.update, pwa.checkedForUpdate, pwa.offerInstall, pwa.installed, pwa.busy, pwa.visit, pwa.installVisit, modal])
+  }, [pwa.update, pwa.checkedForUpdate, pwa.offerInstall, pwa.installed, pwa.busy, pwa.visit, pwa.installVisit, modal, initialChoice, pendingResult, activeRank])
+
+  useEffect(() => {
+    if (!pendingResult || modal || !won) return
+    setPendingResult(false)
+    setHistoryBoard(undefined)
+    setNotice('')
+    setModal(ranked ? 'standings' : 'opening')
+  }, [pendingResult, modal, won, ranked])
   const close = () => {
+    if (shared) {
+      const url = new URL(location.href)
+      url.hash = ''
+      replaceGameUrl(url)
+      setShared(null)
+    }
+    if (modal === 'opening' && score && scoring.eligibleOpening(score)) {
+      game.scoreAction({ type: 'dismissOpening', dismissed: true })
+    }
+    setHistoryBoard(undefined)
     dialog.current?.close()
     setModal(null)
   }
@@ -139,8 +189,37 @@ export default function App() {
     setMessage('')
     close()
   }
+  function changeFirst(value: boolean) {
+    setFirst(value)
+    write(keys.first, String(value))
+  }
+  function modes(entry: 'manual' | 'next') {
+    setInitialChoice(false)
+    setModeEntry(entry)
+    setHistoryBoard(undefined)
+    setModal('modes')
+  }
+  function standard() {
+    const saved = game.standard.current
+    const advance = modeEntry === 'next' && saved.run.path.length === saved.puzzle.size ** 2
+    select(advance ? nextPuzzle(saved.book, saved.book.indexOf(saved.puzzle.id)) : saved.puzzle)
+  }
   function playNext() {
-    select(nextPuzzle(game.book, index))
+    if (enabled) modes('next')
+    else select(nextPuzzle(game.book, index))
+  }
+  function showScores(text = '') {
+    setNotice(text)
+    setHistoryBoard(undefined)
+    setModal('standings')
+  }
+  function showHistory() {
+    setHistoryBoard(undefined)
+    setModal('history')
+  }
+  function result() {
+    if (score && !ranked && (!score.promoted || scoring.eligibleOpening(score))) setModal('opening')
+    else showScores()
   }
   function hint() {
     const divergent = run.path.some((cell, i) => cell !== puzzle.solution[i])
@@ -148,10 +227,11 @@ export default function App() {
   }
   return <>
     <NightSky/>
-    <header className="topbar">
+    <header className={enabled ? 'topbar with-modes' : 'topbar'}>
       <div className="nav-inner">
         <div className="brand"><Mark/><span>Glow <b>Trail</b></span></div>
         <nav className="nav-tools" aria-label="Game controls">
+          {enabled && <button className="nav-icon mode-button" aria-label="Game modes" title="Game modes" onClick={() => modes('manual')}><Icon name="trophy" size={22}/><span>Game modes</span></button>}
           <button className="book-button" aria-label="Puzzle book" title="Puzzle book" onClick={() => setModal('book')}><span className="landscape-book-mark"><Mark/></span><Icon name="book"/><span>Puzzle book</span></button>
           <button className="nav-icon landscape-help" aria-label="How to play" title="How to play" onClick={() => setModal('help')}><Icon name="help"/></button>
           {pwa.offerInstall && <button className="nav-icon nav-install" aria-label="Install Glow Trail" title="Install Glow Trail" onClick={() => setModal('install')}><Icon name="install"/></button>}
@@ -160,13 +240,15 @@ export default function App() {
         </nav>
       </div>
     </header>
-    <main className="game-page" data-board-side={boardSide}>
+    <main className="game-page" data-board-side={boardSide} data-ranked={ranked ? 'true' : undefined}
+      data-puzzle-id={puzzle.id} data-board-id={ranked?.board}>
       <div className="game-heading">
         <div>
-          <div className="puzzle-meta"><span className="puzzle-id"><span className="little-dash"/>Puzzle {number}</span><span className="size-tag"><Icon name="grid" size={13}/>{puzzle.size} × {puzzle.size}</span></div>
+          <div className="puzzle-meta"><span className="puzzle-id"><span className="little-dash"/>{ranked ? (forfeited ? 'Unranked' : 'Leaderboard') + ' · ' + ranked.board : 'Puzzle ' + number}</span>
+            {!ranked && <span className="size-tag"><Icon name="grid" size={13}/>{puzzle.size} × {puzzle.size}</span>}</div>
           <h1>{puzzle.name}</h1>
         </div>
-        <GameTimer elapsed={run.elapsed} since={game.runningSince}/>
+        <GameTimer elapsed={run.elapsed} since={game.runningSince} rankedStart={!won ? ranked?.localStart : undefined} forfeited={forfeited}/>
       </div>
       <div className="workspace">
         <section className="play-area" aria-label="Play puzzle">
@@ -179,8 +261,9 @@ export default function App() {
           </div>
           <div className="actions" key={won ? 'result' : 'play'}>
             {won ? <>
-              <button className="action" onClick={() => setModal('reset')}><Icon name="reset"/>Replay</button>
-              <button className="action main-action next" onClick={playNext}><Icon name="flag"/>Next puzzle</button>
+              {!ranked && <button className="action" onClick={() => setModal('reset')}><Icon name="reset"/>Replay</button>}
+              {enabled && score && <button className="action" onClick={result}><Icon name="trophy"/>Scores</button>}
+              <button className="action main-action next" onClick={playNext}><Icon name="flag"/>{enabled ? 'Next' : 'Next puzzle'}</button>
             </> : <>
               <button className="action" disabled={run.path.length < 2} onClick={() => {
                 if (game.undo()) {
@@ -188,13 +271,18 @@ export default function App() {
                   if (run.path.length === 2) board.current?.focus({ preventScroll: true })
                 }
               }}><Icon name="undo"/>Undo</button>
-              <button className="action main-action" onClick={hint}><Icon name="hint"/>Hint</button>
-              <button className="action" disabled={!run.started} onClick={() => setModal('reset')}><Icon name="reset"/>Reset</button>
+              <button className="action main-action" onClick={() => activeRank && !forfeited ? setModal('hint') : hint()}><Icon name="hint"/>Hint</button>
+              <button className="action" disabled={!run.started} onClick={() => {
+                if (!enabled) return setModal('reset')
+                game.reset()
+                setMessage('Trail cleared. The clock is still running.')
+                board.current?.focus({ preventScroll: true })
+              }}><Icon name="reset"/>Reset</button>
             </>}
           </div>
           <p className="action-feedback" role="status">
             <span className="landscape-tip-icon"><Icon name={won ? 'flag' : 'hint'}/></span>
-            {message && !won ? <span>{message}</span> : <span className="landscape-tip-default">
+            {(message || forfeited) && !won ? <span>{message || 'Hint used. This time won’t count.'}</span> : <span className="landscape-tip-default">
               {won ? 'Trail complete. Play again or try the next puzzle.' : visited + 1 === puzzle.checkpoints.length
                 ? 'Fill every remaining cell before reaching the last dot.' : 'Connect the dots in order and fill every cell.'}
             </span>}
@@ -216,14 +304,29 @@ export default function App() {
     </main>
     <canvas ref={celebration.canvas} className="win-confetti" aria-hidden="true"/>
     <dialog ref={dialog} className={modal ? modal + '-dialog' : undefined} aria-labelledby="dialog-title"
-      aria-describedby={modal === 'reset' ? 'reset-description' : modal === 'install' ? 'install-description' : undefined}
+      aria-describedby={modal === 'hint' ? 'hint-warning' : modal === 'reset' ? 'reset-description' : modal === 'install' ? 'install-description' : undefined}
       onCancel={event => { event.preventDefault(); if (!pwa.applying) close() }}>
       {modal === 'help' && <>
         <div className="dialog-head"><h1 id="dialog-title">How to play</h1><button className="close-button" aria-label="Close How to play" onClick={close} autoFocus><Icon name="close"/></button></div>
         <div className="help-instructions"><Instructions/></div>
       </>}
       {modal === 'share' && <Share puzzle={puzzle} close={close}/>}
-      {modal === 'settings' && <Settings pwa={pwa} muted={celebration.muted} toggle={celebration.toggleSound}
+      {modal === 'modes' && <ModePicker first={first} changeFirst={changeFirst} automatic={modeEntry !== 'manual'}
+        resume={game.canResume} standard={standard} close={close} history={showHistory}
+        start={start => { celebration.stop(); game.playRanked(start); setMessage(''); close() }}/>}
+      {modal === 'hint' && <HintWarning cancel={close} confirm={() => { close(); hint() }}/>}
+      {modal === 'opening' && score && <Opening game={game} showScores={showScores} close={close}/>}
+      {modal === 'standings' && boardId && <Standings board={boardId} personal={!shared} close={close}
+        fromHistory={!!historyBoard} showHistory={showHistory}
+        onNextBoard={!historyBoard && !shared ? playNext : undefined}
+        verify={!historyBoard && !shared ? verify : undefined}
+        notice={!historyBoard && !shared ? notice || unscoredReason(game) : undefined}/>}
+      {modal === 'history' && <History close={close} selectBoard={entry => { setHistoryBoard(entry.board); setModal('standings') }}/>}
+      {modal === 'settings' && <Settings pwa={pwa} ranking={enabled && <>
+        <div className="setting-row"><span>{preference}</span><button type="button" className="switch" role="switch"
+          aria-label={preference} aria-checked={first} onClick={() => changeFirst(!first)}><span/></button></div>
+        <div className="setting-row"><span>Leaderboard</span><button className="setting-button" onClick={showHistory}>History</button></div>
+      </>} muted={celebration.muted} toggle={celebration.toggleSound}
         color={color} setColor={chooseColor} boardSide={boardSide} setBoardSide={chooseBoardSide} open={setModal} close={close}/>}
       {modal === 'update' && <Update pwa={pwa} saved={game.saved} flush={game.flush} playing={run.started && !won} close={close}/>}
       {modal === 'install' && <Install pwa={{...pwa, install: () => {

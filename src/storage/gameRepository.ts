@@ -1,8 +1,11 @@
+import { validLeaderboardRun, type LeaderboardRun } from '@chrisawad/leaderboard'
+import { trailRules } from '../leaderboard/rules.ts'
 import type { Puzzle } from '../puzzles.ts'
-import { attemptMove, fresh, type Run } from '../game/engine.ts'
+import { attemptMove, finished, fresh, type Run } from '../game/engine.ts'
 import { fixedIds, isGeneratedId, puzzleById } from '../puzzleBook.ts'
 
-export type Game = { puzzle: Puzzle; run: Run; book: string[] }
+export type TrailRun = Run & { score?: LeaderboardRun<string> }
+export type Game = { puzzle: Puzzle; run: TrailRun; book: string[] }
 type Index = { active?: string; runs?: Record<string, Run> }
 type Store = Pick<Storage, 'getItem' | 'setItem'>
 const key = 'glow-trail.games.v1'
@@ -11,7 +14,7 @@ const runKey = (id: string) => key + '.' + id
 
 const duration = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0
 
-export function restore(puzzle: Puzzle, saved?: Partial<Run> | null): Run {
+export function restore(puzzle: Puzzle, saved?: Partial<TrailRun> | null): TrailRun {
   const run = fresh(puzzle, duration(saved?.best) ? saved.best : null)
   if (!Array.isArray(saved?.path) || saved.path[0] !== run.path[0] || saved.path.length > puzzle.size ** 2) return run
   let path = run.path
@@ -20,7 +23,13 @@ export function restore(puzzle: Puzzle, saved?: Partial<Run> | null): Run {
     if (next.kind === 'rejected' || next.path.length !== path.length + 1) return run
     path = next.path
   }
-  return { ...run, path, elapsed: duration(saved.elapsed) ? saved.elapsed : 0, started: path.length > 1 || saved.started === true }
+  const restored: TrailRun = { ...run, path, elapsed: duration(saved.elapsed) ? saved.elapsed : 0, started: path.length > 1 || saved.started === true }
+  const score = saved.score
+  if (validLeaderboardRun(score, trailRules) && !score.ranked && !score.choosing &&
+      score.seed === puzzle.id && score.finished === finished(puzzle, path)) {
+    restored.score = { ...score, elapsedMs: restored.elapsed }
+  }
+  return restored
 }
 
 function browserStorage() {
@@ -101,7 +110,7 @@ export class GameRepository {
     return !this.selection && !this.pending.size
   }
 
-  flush(active: Puzzle): Run | undefined {
+  flush(active: Puzzle): TrailRun | undefined {
     this.readFailed = false
     // Publish the generated ID before pointing the active selection at it.
     // On failure retain both operations and retry on the next checkpoint.
@@ -115,7 +124,7 @@ export class GameRepository {
       }
     }
 
-    let newer: Run | undefined
+    let newer: TrailRun | undefined
     for (const [id, run] of this.pending) {
       const generated = isGeneratedId(id)
       const index = generated ? undefined : this.read<Index>(key)

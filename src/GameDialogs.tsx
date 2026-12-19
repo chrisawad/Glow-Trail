@@ -5,7 +5,7 @@ import type { usePwa } from './usePwa'
 import type { Puzzle } from './puzzles'
 
 type Pwa = ReturnType<typeof usePwa>
-export type Panel = 'help' | 'book' | 'reset' | 'share' | 'settings' | 'install' | 'update' | null
+export type Panel = 'modes' | 'standings' | 'history' | 'hint' | 'opening' | 'help' | 'book' | 'reset' | 'share' | 'settings' | 'install' | 'update' | null
 
 function Title({ title, close }: {title: string; close: () => void}) {
   return <div className="dialog-head"><h1 id="dialog-title">{title}</h1><button className="close-button" onClick={close} aria-label={'Close ' + title}><Icon name="close"/></button></div>
@@ -13,7 +13,7 @@ function Title({ title, close }: {title: string; close: () => void}) {
 
 const gameUrl = 'https://glowtrail.chrisawad.com/'
 
-function useLinkCopy(link: string) {
+export function useLinkCopy(link: string) {
   const input = useRef<HTMLInputElement>(null)
   const [message, setMessage] = useState('')
   async function copy() {
@@ -88,7 +88,8 @@ export type TrailColor = typeof trailColors[number]
 const boardSides = ['left', 'right'] as const
 export type BoardSide = typeof boardSides[number]
 
-export function Settings({pwa, muted, toggle, color, setColor, boardSide, setBoardSide, open, close}: {
+export function Settings({ranking, pwa, muted, toggle, color, setColor, boardSide, setBoardSide, open, close}: {
+  ranking?: React.ReactNode
   pwa: Pwa; muted: boolean; toggle: () => void; color: TrailColor; setColor: (color: TrailColor) => void
   boardSide: BoardSide; setBoardSide: (side: BoardSide) => void; open: (panel: Panel) => void; close: () => void
 }) {
@@ -101,6 +102,7 @@ export function Settings({pwa, muted, toggle, color, setColor, boardSide, setBoa
       <input type="radio" name="trail-color" checked={color === name} onChange={() => setColor(name)}/>
       <span className={'swatch swatch-' + name.toLowerCase()}/>{name}
     </label>)}</div></fieldset>
+    {ranking}
     <div className="setting-row"><span>Celebration sound</span><button role="switch" aria-checked={!muted} aria-label="Celebration sound" className="switch" onClick={toggle}><span/></button></div>
     <div className="setting-row"><span>Glow Trail app</span>{pwa.installed ? <strong>Installed</strong> : <button className="setting-button" onClick={() => open('install')}>Install app</button>}</div>
     <div className="setting-row"><span>Game updates</span><button className="setting-button" onClick={() => pwa.update ? open('update') : void pwa.checkForUpdates()}>{pwa.update ? 'Update available' : 'Check now'}</button></div>

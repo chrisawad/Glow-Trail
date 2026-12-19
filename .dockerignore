@@ -8,3 +8,9 @@ Dockerfile*
 docker-compose*.yml
 README.md
 .codex-attachments
+leaderboard/node_modules
+leaderboard/.cloudflare
+leaderboard/.pnpm-store
+leaderboard/dist
+**/.dev.vars*
+**/.env*
