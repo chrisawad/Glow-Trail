@@ -102,14 +102,20 @@ export default function ModePicker({ first, changeFirst, automatic, resume, stan
         {retryName.current && <button className="action" onClick={() => setView('name')}>Edit name</button>}
       </div>}
       <div className="play-options">
-        <button className="play-choice" aria-label="Standard" onClick={standard} disabled={view === 'starting'}>
+        <div className="play-choice">
           <span><Icon name="grid" size={25}/></span>
-          <span><strong>Standard</strong><small>Play at your pace, with hints.</small></span>
-        </button>
-        {view === 'choose' && <button className="play-choice play-ranked" aria-label="Leaderboard" onClick={ranked}>
+          <span>
+            <button aria-describedby="standard-help" onClick={standard} disabled={view === 'starting'}>Standard</button>
+            <small id="standard-help">Play at your pace, with hints.</small>
+          </span>
+        </div>
+        {view === 'choose' && <div className="play-choice play-ranked">
           <span><Icon name="trophy" size={26}/></span>
-          <span><strong>Leaderboard</strong><small>{resume ? 'Resume your timed trail.' : 'Race the clock on the next puzzle.'}</small></span>
-        </button>}
+          <span>
+            <button aria-describedby="ranked-help" onClick={ranked}>Leaderboard</button>
+            <small id="ranked-help">{resume ? 'Resume your timed trail.' : 'Race the clock on the next puzzle.'}</small>
+          </span>
+        </div>}
       </div>
       <label className="mode-preference"><input type="checkbox" checked={first} onChange={e => changeFirst(e.target.checked)}/>{preference}</label>
       <div className="mode-links">

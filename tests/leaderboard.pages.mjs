@@ -15,7 +15,6 @@ test('Pages offers ranked play and opens a public challenge on the configured Wo
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH })
   t.after(() => browser.close())
   const context = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 390, height: 844 } })
-  await context.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true }))
   await context.route('**/*', route => {
     const request = route.request()
     const url = new URL(request.url())
@@ -41,13 +40,35 @@ test('Pages offers ranked play and opens a public challenge on the configured Wo
   await home.getByRole('button', { name: 'Leaderboard', exact: true }).click()
   await home.getByLabel('Public name').waitFor()
   await home.getByRole('button', { name: 'Back', exact: true }).click()
-  await home.getByRole('button', { name: 'Standard', exact: true }).click()
+  const standard = home.getByRole('button', { name: 'Standard', exact: true })
+  assert.equal(await standard.getAttribute('aria-describedby'), 'standard-help')
+  await standard.click()
+  const install = home.getByRole('button', { name: 'Install Glow Trail' })
+  await install.waitFor()
+  await home.evaluate(() => document.fonts.ready)
+  for (const [width, height] of [[320, 568], [568, 320], [1366, 768], [390, 844]]) {
+    await home.setViewportSize({ width, height })
+    const controls = await home.locator('.nav-tools button:visible').evaluateAll(buttons =>
+      buttons.map(button => {
+        const { left, right } = button.getBoundingClientRect()
+        return { left, right }
+      }),
+    )
+    assert.equal(controls.length, width > height ? 6 : 5)
+    for (const [index, control] of controls.entries()) {
+      assert.ok(control.left >= (controls[index - 1]?.right ?? 0), 'Toolbar buttons overlap at ' + width)
+      assert.ok(control.right <= width)
+    }
+  }
+  await install.click()
+  await home.getByRole('button', { name: 'Not now' }).click()
   await home.getByRole('button', { name: 'Hint', exact: true }).click()
   const warning = home.getByRole('dialog', { name: 'Use a hint?' })
   await warning.getByText(/score won’t be saved to the leaderboard/).waitFor()
   await warning.getByRole('button', { name: 'Keep playing' }).click()
   await warning.waitFor({ state: 'hidden' })
   const guest = await context.newPage()
+  await guest.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true }))
   await guest.goto(pages.href + '#leaderboard=1')
   await guest.getByText('No times posted yet for board 1.').waitFor()
   await guest.getByRole('button', { name: 'Challenge', exact: true }).click()

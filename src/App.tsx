@@ -8,7 +8,7 @@ import GameTimer from './components/GameTimer'
 import { formatTime, useGame } from './useGame'
 import { useCelebration } from './useCelebration'
 import { usePwa } from './usePwa'
-import { embeddedLaunch, launchPuzzle, replaceGameUrl } from './launchContext'
+import { launchPuzzle, replaceGameUrl } from './launchContext'
 import { linkedLeaderboard } from '@chrisawad/leaderboard'
 import { enabled, scoring } from './leaderboard/client'
 import { hintRisksScore, keys, read, write } from './leaderboard/session'
@@ -85,8 +85,6 @@ export default function App() {
   const celebration = useCelebration()
   const pwa = usePwa()
   const offeredUpdateVisit = useRef<number | null>(null)
-  const offeredInstallVisit = useRef<number | null>(null)
-  const automaticInstall = useRef(false)
   const game = useGame(modal !== null, () => {
     celebration.play()
     if (enabled) setPendingResult(true)
@@ -125,34 +123,15 @@ export default function App() {
   }, [modal])
   useEffect(() => {
     if (document.hidden) return
-    if (modal !== 'install') automaticInstall.current = false
-    if (modal === 'update') {
-      offeredUpdateVisit.current = pwa.visit
-      return
-    }
-    if (modal === 'install') {
-      if (automaticInstall.current && pwa.installed) {
-        dialog.current?.close()
-        setModal(null)
-        return
-      }
-      offeredInstallVisit.current = pwa.installVisit
-    }
-    if (!modal && (pendingResult || activeRank)) return
-    if (modal && !(modal === 'install' && automaticInstall.current && !pwa.busy && !embeddedLaunch)) return
-    const offerHelp = !modal && pwa.offerInstall && offeredInstallVisit.current !== pwa.installVisit
-    const offerUpdate = pwa.update && offeredUpdateVisit.current !== pwa.visit
-    if (offerHelp && (embeddedLaunch || (pwa.checkedForUpdate && !offerUpdate))) {
-      automaticInstall.current = true
-      setModal('install')
-    } else if (offerUpdate) {
-      // For embedded players, let their installation check finish (or time out) first.
-      if (!embeddedLaunch || pwa.offerInstall || pwa.installed) setModal('update')
-    } else if (!modal && initialChoice && pwa.checkedForUpdate && (pwa.installed || pwa.offerInstall)) {
+    if (modal === 'update') offeredUpdateVisit.current = pwa.visit
+    if (modal || pendingResult || activeRank) return
+    if (pwa.update && offeredUpdateVisit.current !== pwa.visit) {
+      setModal('update')
+    } else if (initialChoice && pwa.checkedForUpdate) {
       setInitialChoice(false)
       setModal('modes')
     }
-  }, [pwa.update, pwa.checkedForUpdate, pwa.offerInstall, pwa.installed, pwa.busy, pwa.visit, pwa.installVisit, modal, initialChoice, pendingResult, activeRank])
+  }, [pwa.update, pwa.checkedForUpdate, pwa.visit, modal, initialChoice, pendingResult, activeRank])
 
   useEffect(() => {
     if (!pendingResult || modal || !won) return
@@ -234,7 +213,7 @@ export default function App() {
           {enabled && <button className="nav-icon mode-button" aria-label="Game modes" title="Game modes" onClick={() => modes('manual')}><Icon name="trophy" size={22}/><span>Game modes</span></button>}
           <button className="book-button" aria-label="Puzzle book" title="Puzzle book" onClick={() => setModal('book')}><span className="landscape-book-mark"><Mark/></span><Icon name="book"/><span>Puzzle book</span></button>
           <button className="nav-icon landscape-help" aria-label="How to play" title="How to play" onClick={() => setModal('help')}><Icon name="help"/></button>
-          {pwa.offerInstall && <button className="nav-icon nav-install" aria-label="Install Glow Trail" title="Install Glow Trail" onClick={() => setModal('install')}><Icon name="install"/></button>}
+          {pwa.offerInstall && <button className="nav-icon nav-install" aria-label="Install Glow Trail" title="Install Glow Trail" onClick={() => setModal('install')}><Icon name="install"/><span>Install</span></button>}
           <button className="nav-icon" aria-label="Share puzzle" title="Share puzzle" onClick={() => setModal('share')}><Icon name="share"/></button>
           <button className={'nav-icon' + (pwa.update ? ' has-update' : '')} aria-label="Settings" title="Settings" onClick={() => setModal('settings')}><Icon name="settings"/></button>
         </nav>
@@ -293,7 +272,7 @@ export default function App() {
             <div className="panel-title"><span className="panel-icon tracker-icon"><Icon name={won ? 'flag' : 'route'} size={22}/></span><h2>{won ? 'Trail complete!' : 'Trail tracker'}</h2></div>
             <Progress label="Dots connected" shortLabel="Dots" value={visited} total={puzzle.checkpoints.length} variant="coral"/>
             <Progress label="Cells filled" shortLabel="Cells" value={run.path.length} total={puzzle.size ** 2} variant="mint"/>
-            <div className="next-dot" aria-live="polite" aria-atomic="true">{last ? <><span className="next-marker"><Icon name="check" size={16}/></span><span>Finished in <strong>{formatTime(run.elapsed)}</strong></span></> : <><span className="next-marker">{visited + 1}</span><span>Next dot <strong>{visited + 1}</strong></span></>}</div>
+            <div className="next-dot" aria-live="polite" aria-atomic="true">{last ? <><span className="next-marker"><Icon name="check" size={16}/></span><span>Finished in <strong>{formatTime(run.elapsed)}</strong></span></> : <><span className="next-marker" aria-hidden="true">{visited + 1}</span><span className="target-caption">Next dot <strong>{visited + 1}</strong></span></>}</div>
           </section>
           <section className="panel guide">
             <div className="panel-title"><span className="panel-icon guide-icon"><Icon name="book" size={21}/></span><h2>How to play</h2></div>
@@ -330,10 +309,7 @@ export default function App() {
       </>} muted={celebration.muted} toggle={celebration.toggleSound}
         color={color} setColor={chooseColor} boardSide={boardSide} setBoardSide={chooseBoardSide} open={setModal} close={close}/>}
       {modal === 'update' && <Update pwa={pwa} saved={game.saved} flush={game.flush} playing={run.started && !won} close={close}/>}
-      {modal === 'install' && <Install pwa={{...pwa, install: () => {
-        automaticInstall.current = false
-        return pwa.install()
-      }}} close={close}/>}
+      {modal === 'install' && <Install pwa={pwa} close={close}/>}
       {modal === 'book' && <PuzzleBook book={game.book} active={puzzle.id} recordFor={game.recordFor}
         select={select} close={close}/>}
       {modal === 'reset' && <div className="reset-card">

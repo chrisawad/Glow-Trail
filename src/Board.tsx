@@ -142,16 +142,19 @@ export default function Board({ ref, puzzle, path, onMove, won }: Props) {
       {!won && !checkpoints.includes(head) && <circle cx={x(head)} cy={y(head)} r="8" fill="#fff8e6" stroke="#534352" strokeWidth="2"/>}
       {checkpoints.map((cell,index) => {
         const startDot = index === 0 && path.length === 1
-        return <g key={cell} aria-hidden="true">
+        const next = index === nextLabel && !won
+        return <g key={cell} aria-hidden="true" className={next ? 'is-next' : undefined}>
+          {next && <circle cx={x(cell)} cy={y(cell)} r="39" fill="none" stroke="#975326" strokeWidth="4" strokeDasharray="11 6" pointerEvents="none"/>}
           {startDot && <circle cx={x(cell)} cy={y(cell)} r="37" fill="none" stroke="#e7ad8e" strokeWidth="2.5" strokeDasharray="4 5"/>}
-          <circle cx={x(cell)} cy={y(cell)} r={startDot ? 30 : 29} fill={startDot ? '#f59384' : '#302741'}/>
-          <text x={x(cell)} y={y(cell)+1} fontSize="30" fontWeight="560" textAnchor="middle"
-            dominantBaseline="central" fontFamily="Fredoka,sans-serif" fill={startDot ? '#302741' : '#fff8ef'}>{index+1}</text>
+          <circle cx={x(cell)} cy={y(cell)} r={startDot || next ? 30 : 29} fill={startDot ? '#f59384' : next ? '#ffda87' : '#302741'}
+            stroke={next ? '#302741' : undefined} strokeWidth={next ? 4 : undefined}/>
+          <text x={x(cell)} y={y(cell)+1} fontSize={next ? 33 : 30} fontWeight={next ? 720 : 560} textAnchor="middle"
+            dominantBaseline="central" fontFamily="Fredoka,sans-serif" fill={startDot || next ? '#302741' : '#fff8ef'}>{index+1}</text>
         </g>
       })}
     </svg>
     <span id="board-position" className="visually-hidden" aria-live="polite">
-      {won ? 'Trail complete.' : 'Use the arrow keys. Trail ends at ' + location(head) + '. Next is dot ' + (nextLabel + 1) + ' at ' + location(checkpoints[nextLabel]) + '.'}
+      {won ? 'Trail complete.' : 'Use the arrow keys. Trail ends at ' + location(head) + (nextLabel < 0 ? '. Fill the remaining cells.' : '. Next is dot ' + (nextLabel + 1) + ' at ' + location(checkpoints[nextLabel]) + '.')}
     </span>
     <BoardMap puzzle={puzzle} path={path}/>
   </>

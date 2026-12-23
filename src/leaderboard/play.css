@@ -46,6 +46,7 @@ dialog:is(.modes-dialog, .opening-dialog, .hint-dialog) {
 :is(.modes-dialog, .opening-dialog) .dialog-head h1 { font-size: clamp(1.45rem, 6.6vw, 1.87rem); }
 .play-options { display: grid; gap: 12px; }
 .play-choice {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 14px;
@@ -66,7 +67,14 @@ dialog:is(.modes-dialog, .opening-dialog, .hint-dialog) {
   background: #294a51;
   color: #79f2cd;
 }
-.play-choice strong { display: block; font: 560 1.28rem/1.12 var(--heading); }
+.play-choice button {
+  display: block; padding: 0; color: inherit; background: transparent; border: 0;
+  text-align: start; font: 560 1.28rem/1.12 var(--heading); transform: none;
+}
+/* Keep the whole card clickable and associate the explanation as a description. */
+.play-choice button::after { content: ""; position: absolute; inset: 0; border-radius: 17px; }
+.play-choice button:focus-visible::after { outline: 3px solid #ffd585; outline-offset: 3px; }
+.play-choice button:focus-visible { outline: none; }
 .play-choice small { display: block; margin-top: 4px; color: #eadfed; font-size: .89rem; font-weight: 600; }
 .play-ranked { background: #60417a; border-color: #a980c3; }
 .play-ranked > span:first-child { background: #513652; color: #ffda90; }

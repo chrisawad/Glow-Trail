@@ -362,3 +362,104 @@ ol.install-steps { padding-left: 1.85rem; }
   .tracker .progress-info { gap: 2px; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
+
+.tracker .next-dot { color: #ffdfad; font-weight: 800; display: flex; gap: 8px; align-items: center }
+.tracker:not(.success) .next-dot .next-marker { background: #ffda87; border: 2px solid #32253f; outline: 2px solid #f4c16f; color: #32253f; font-weight: 750; width: 27px; height: 27px; flex: none }
+.tracker .next-dot strong { color: inherit }
+.tracker .next-dot .target-caption { font-size: .89rem; color: #ffe7bb }
+@media (orientation:portrait) and (max-width:760px) {
+  .game-page { padding-block-start: max(12px,env(safe-area-inset-top)) }
+  .game-heading { margin-bottom: 10px }
+  .game-heading h1 { font-size: 1.88rem }
+  .game-heading .puzzle-meta { margin-bottom: 4px }
+  .topbar .nav-inner { min-height: 56px }
+  .nav-tools :is(.nav-icon,.book-button) { min-width: 44px; min-height: 44px }
+  .sidebar { margin-top: 3px; gap: 13px }
+  .sidebar .panel.tracker { display: grid; padding: 13px 15px 15px; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 13px 18px }
+  .tracker .panel-title { margin: 0; gap: 7px }
+  .tracker .panel-title h2 { font-size: 1.23rem; white-space: nowrap }
+  .tracker .panel-title .panel-icon { inline-size: 28px; block-size: 28px }
+  .tracker .panel-title svg { inline-size: 18px }
+  .tracker .progress-line { grid-row: 2; margin: 0 }
+  .tracker .progress-label { display: none }
+  .tracker .progress-short { display: inline }
+  .tracker .progress-info { font-size: .93rem; gap: 3px }
+  .tracker .fraction { font-size: .88rem }
+  .tracker progress { display: block; margin-top: 6px }
+  .tracker .next-dot { margin: 0; grid-row: 1; grid-column: 2; padding: 2px 4px; border: 0; justify-self: end }
+  .tracker .next-marker { order: 1 }
+  .tracker .next-dot .target-caption { font-size: .91rem }
+  .tracker .next-dot .target-caption strong { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; white-space: nowrap }
+}
+@media (orientation:portrait) and (max-height:670px) {
+  .nav-inner { padding-inline: 8px; gap: 4px }
+  .nav-tools { gap: 2px }
+  .nav-inner .brand { gap: 4px; font-size: 1.19rem }
+  .nav-inner .brand svg { width: 27px }
+  .topbar .nav-inner { min-height: 51px }
+  .game-page { padding: 7px 10px 20px }
+  .game-heading { margin-bottom: 7px }
+  .game-heading .puzzle-meta { margin: 0; gap: 8px; font-size: .72rem }
+  .game-heading .puzzle-id { font-size: .7rem }
+  .game-heading h1 { font-size: 1.57rem; margin: 2px 0 0 }
+  .timer { min-width: auto; padding: 5px 9px; margin-top: 2px }
+  .timer-label { display: none }
+  .actions { margin-top: 8px }
+  .action-feedback:empty { margin: 0 }
+  .sidebar { margin-top: 9px }
+  .sidebar .panel.tracker { gap: 8px 14px; padding: 9px 12px 12px }
+  .tracker .panel-title h2 { font-size: 1.06rem }
+  .tracker .panel-title .panel-icon { display: none }
+  .tracker .next-dot { padding-block: 0 }
+  .tracker .next-dot .next-marker { width: 23px; height: 23px }
+  .tracker .progress-info { font-size: .86rem }
+}
+@media (orientation:landscape) and (max-height:600px) {
+  .tracker .next-dot { padding: 0 3px 0 5px; gap: 5px; background: transparent; box-shadow: none; border: 0; letter-spacing: 0 }
+  .tracker .next-dot .next-marker { display: inline-grid; place-items: center; order: 1; width: 21px; height: 21px; font-size: .84rem; outline-width: 1px }
+  .tracker .next-dot .target-caption { font-size: .82rem }
+  .tracker .next-dot .target-caption strong { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; white-space: nowrap }
+}
+@media (min-width:761px) and (min-height:601px) {
+  .tracker .next-dot { gap: 12px }
+  .tracker .next-dot .target-caption { font-size: 1.01rem }
+}
+@media (orientation:portrait) and (max-height:670px) {
+  .topbar .nav-inner { min-height: 50px; height: auto; padding-block: 3px }
+  .game-page .play-area .action-feedback { margin-block-start: 2px }
+  .game-page .sidebar { margin-top: 6px }
+  .game-heading { margin-bottom: 5px }
+  .sidebar .panel.tracker { padding-block: 8px; row-gap: 5px }
+}
+.nav-tools .nav-install { background: #473655; border: 1px solid #806178; border-radius: 12px; color: #ffe1a3; display: inline-flex; align-items: center; flex-direction: row; justify-content: center; gap: 3px; font-weight: 700 }
+.nav-tools .nav-install span { font-size: .82rem }
+@media (orientation:portrait) {
+  .nav-inner { padding-inline: 12px; gap: 6px }
+  .nav-tools .nav-install { width: 78px; flex-shrink: 0 }
+  .nav-tools .nav-install svg { width: 17px }
+}
+@media (orientation:landscape) {
+  .nav-tools .nav-install { flex-direction: column; gap: 0 }
+  .nav-tools .nav-install span { line-height: 1.1 }
+  .topbar.with-modes .nav-tools:has(.nav-install) {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(46px, 1fr) repeat(2, minmax(0, 1fr));
+    gap: 2px;
+  }
+}
+@media (orientation:portrait) and (max-width:430px) {
+  .nav-inner { padding-inline: 8px; gap: 4px }
+  .nav-tools { gap: 2px }
+  .nav-inner .brand { min-width: 0; gap: 4px; font-size: 1.2rem }
+  .nav-inner .brand svg { width: 27px; flex: none }
+  .nav-tools .nav-install { width: 74px }
+  .nav-tools .nav-install svg { width: 16px }
+}
+@media (orientation:portrait) and (max-width:370px) {
+  .topbar.with-modes .nav-inner .brand svg { display: block; }
+  .nav-inner:has(.mode-button) .brand span { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden }
+  .nav-inner .brand { font-size: 1.1rem }
+  .nav-tools .nav-install { width: 66px }
+}
+@media (orientation:portrait) and (max-width:319px) {
+  .topbar .nav-inner { flex-wrap: wrap; justify-content: center }
+}

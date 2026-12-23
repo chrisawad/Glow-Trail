@@ -69,6 +69,17 @@ async function openSharedPuzzle(page, link, id) {
   assert.equal(page.url(), destination.href)
 }
 
+async function expectBoardFirst(page) {
+  await page.locator('.trail-board').waitFor()
+  await page.getByRole('button', { name: 'Install Glow Trail' }).waitFor()
+  assert.equal(await page.getByRole('dialog', { name: 'Install Glow Trail' }).count(), 0)
+}
+
+async function openGuide(page) {
+  await expectBoardFirst(page)
+  await page.getByRole('button', { name: 'Install Glow Trail' }).click()
+}
+
 async function dismissInstall(page) {
   const dialog = page.getByRole('dialog', { name: 'Install Glow Trail', exact: true })
   await dialog.getByRole('button', { name: 'Not now', exact: true }).click()
@@ -79,7 +90,7 @@ async function expectManualInstall(page) {
   const button = page.getByRole('navigation', { name: 'Game controls' }).getByRole('button', { name: 'Install Glow Trail' })
   await button.waitFor({ timeout: 6000 })
   const dialog = page.getByRole('dialog', { name: 'Install Glow Trail', exact: true })
-  // Allow the automatic-visit checks (including their bounded lookup grace period) to finish.
+  // Let pending platform checks settle before requesting the guide.
   await assert.rejects(dialog.waitFor({ timeout: 1800 }), { name: 'TimeoutError' })
   await button.click({ timeout: 6000 })
   await dialog.waitFor()
@@ -112,6 +123,24 @@ async function count(page, expected, label = 'Cells filled') {
   const meter = page.getByRole('progressbar', { name: label })
   await meter.locator('xpath=self::*[@value="' + expected + '"]').waitFor({ timeout: 3000 })
 }
+
+test('the ring follows the next numbered checkpoint and moves back with Undo', async t => {
+  const { page } = await game(t)
+  const marker = page.locator('.trail-board .is-next text')
+  const tracked = page.locator('.next-dot .next-marker')
+  assert.equal(await marker.textContent(), '2')
+  assert.equal(await marker.textContent(), await tracked.textContent())
+  const second = await marker.evaluate(node => Number(node.getAttribute('x')) / 100 - .5 +
+    7 * Math.floor(Number(node.getAttribute('y')) / 100))
+  const steps = route.slice(0, route.indexOf(second) + 1)
+  assert.ok(steps.length > 1)
+  await keys(page, steps)
+  await count(page, steps.length)
+  assert.equal(await marker.textContent(), '3')
+  assert.equal(await marker.textContent(), await tracked.textContent())
+  await page.getByRole('button', { name: /Undo/ }).click()
+  assert.equal(await marker.textContent(), '2')
+})
 
 test('reference solution wins with all 15 dots and 49 cells; borrowed confetti and fanfare play', async t => {
   const { page } = await game(t)
@@ -377,7 +406,7 @@ test('Chromium installs the app and opens it in a standalone window', async t =>
   t.after(() => context.close())
   const page = context.pages()[0] || await context.newPage()
   await page.goto(url)
-  await dismissInstall(page)
+  await expectBoardFirst(page)
   await page.waitForFunction(() => !!navigator.serviceWorker.controller)
   const cdp = await context.newCDPSession(page)
   assert.deepEqual((await cdp.send('Page.getInstallabilityErrors')).installabilityErrors, [])
@@ -399,15 +428,16 @@ test('Chromium installs the app and opens it in a standalone window', async t =>
   await cdp.send('PWA.uninstall', app)
 })
 
-test('new visits offer installation once, while switching focus or opening game controls allows manual reopening', async t => {
+test('fresh visits, focus changes and Back keep installation on demand', async t => {
   const { page, context } = await game(t, { installed: false })
   const offer = page.getByRole('navigation', { name: 'Game controls' }).getByRole('button', { name: 'Install Glow Trail' })
   const dialog = page.getByRole('dialog', { name: 'Install Glow Trail', exact: true })
-  await dialog.waitFor()
-  // Each navigation gets its own offer regardless of earlier offers in this profile.
+  await openGuide(page)
+  // A new dashboard window remains independent of stale flags.
   await page.evaluate(() => localStorage.setItem('glow-trail.install-dialog-shown', '1'))
   const other = await context.newPage()
   await other.goto(url + '#from=games-dashboard')
+  await openGuide(other)
   await dismissInstall(other)
   await other.close()
   await page.bringToFront()
@@ -418,7 +448,7 @@ test('new visits offer installation once, while switching focus or opening game 
   await offer.click()
   await dismissInstall(page)
   await page.reload()
-  await dismissInstall(page)
+  await expectBoardFirst(page)
   await count(page, 2)
   await page.evaluate(() => {
     Object.defineProperty(document, 'hidden', { configurable: true, value: true })
@@ -432,22 +462,22 @@ test('new visits offer installation once, while switching focus or opening game 
   await page.keyboard.press('Escape')
   await expectManualInstall(page)
   await dismissInstall(page)
-  // A real Back navigation offers again whether the browser reloads or restores the document.
+  // Neither reload nor back-forward cache restoration should interrupt play.
   await page.goto('about:blank')
   await page.goBack()
-  await dismissInstall(page)
+  await expectBoardFirst(page)
   // Exercise the bfcache restore path even when Chromium chose to reload on Back.
   await page.evaluate(() => {
     window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }))
     window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
   })
-  await dismissInstall(page)
+  await expectBoardFirst(page)
   await clickCell(page, 32)
   await count(page, 3)
   assert.equal(await dialog.isVisible(), false)
 })
 
-test('blocked storage permits one offer per visit and manual reopening', async t => {
+test('blocked storage still permits manual installation without prompting', async t => {
   const context = await browser.newContext()
   t.after(() => context.close())
   await context.addInitScript(() => {
@@ -457,11 +487,11 @@ test('blocked storage permits one offer per visit and manual reopening', async t
   })
   const page = await context.newPage()
   await page.goto(url)
-  await dismissInstall(page)
+  await expectBoardFirst(page)
   await expectManualInstall(page)
   await dismissInstall(page)
   await page.reload()
-  await dismissInstall(page)
+  await expectBoardFirst(page)
   await clickCell(page, 33)
   await count(page, 2)
 })
@@ -638,7 +668,7 @@ test('the eight fixed puzzles lead into replayable, shareable random puzzles, in
   t.after(() => recipient.close())
   const shared = await recipient.newPage()
   await openSharedPuzzle(shared, link, sharedId)
-  await dismissInstall(shared)
+  await expectBoardFirst(shared)
   await count(shared, 1)
   assert.equal(await shared.locator('.game-heading h1').innerText(), ninthName)
   assert.deepEqual(await dots(shared), ninthDots)
@@ -685,6 +715,7 @@ test('iPhone and desktop-mode iPad offer Safari installation steps and a copyabl
     const page = await context.newPage()
     await page.goto(url)
     const dialog = page.getByRole('dialog', { name: 'Install Glow Trail' })
+    await openGuide(page)
     await dialog.waitFor()
     assert.equal(await dialog.getByRole('button', { name: 'Install app' }).count(), 0)
     const steps = await dialog.getByRole('listitem').allTextContents()
@@ -759,6 +790,7 @@ test('Dashboard install help survives the redirect, inherited display mode, stal
   const { page, dialog } = await embeddedGame(t, {
     userAgent: mobileSafari, listing: 'pending', entry: 'https://glowtrail.chrisawad.com/#from=games-dashboard&puzzle=clover-bend',
   })
+  await openGuide(page)
   await dialog.waitFor({ timeout: 6000 })
   assert.deepEqual(await dialog.getByRole('listitem').allInnerTexts(), [
     'Use Open in Safari in this window’s menu, or copy the game link below and open it in Safari. Tap Share.',
@@ -774,17 +806,18 @@ test('Dashboard install help survives the redirect, inherited display mode, stal
   await dismissInstall(page)
   await page.goto('about:blank')
   await page.goto(url + '#from=games-dashboard')
-  await dismissInstall(page)
+  await expectBoardFirst(page)
 })
 
-test('late installation confirmation withdraws an automatic offer and the toolbar button', async t => {
+test('late confirmation removes the toolbar entry without opening a prompt', async t => {
   const { page, dialog } = await embeddedGame(t, {
     userAgent: mobileSafari, listing: 'pending', entry: url + '#from=games-dashboard',
   })
-  await dialog.waitFor({ timeout: 6000 })
-  // A late positive result for this specific game must withdraw the automatic offer.
+  await expectBoardFirst(page)
+  // A later positive result should retire the entry without interrupting play.
   await page.evaluate(() => window.confirmGlowTrail())
-  await dialog.waitFor({ state: 'hidden', timeout: 6000 })
+  await page.getByRole('button', { name: 'Install Glow Trail' }).waitFor({ state: 'hidden', timeout: 6000 })
+  assert.equal(await dialog.count(), 0)
   assert.equal(await page.getByRole('button', { name: 'Install Glow Trail' }).count(), 0)
 })
 
@@ -795,6 +828,7 @@ test('unmarked mobile in-app browsers show the platform steps when installation 
     { userAgent: androidWebView, listing: 'absent', instructions: /Chrome.*Install app/i },
   ]) {
     const { page, dialog } = await embeddedGame(t, profile)
+    await openGuide(page)
     await dialog.waitFor({ timeout: 6000 })
     assert.match((await dialog.getByRole('listitem').allInnerTexts()).join(' '), profile.instructions)
     await dismissInstall(page)
@@ -811,15 +845,17 @@ test('Dashboard launches honor current installation evidence and genuine browser
   await known.page.getByText('Installed', { exact: true }).waitFor()
   assert.equal(await known.dialog.isVisible(), false)
   assert.equal(await known.page.getByRole('button', { name: 'Install Glow Trail' }).count(), 0)
-  // A confirmed installation must not consume an offer that was never displayed.
+  // Uninstalling makes the manual entry available again.
   await known.page.getByRole('button', { name: 'Close Settings' }).click()
   await known.page.evaluate(() => {
     Object.defineProperty(navigator, 'getInstalledRelatedApps', { value: async () => [] })
     window.dispatchEvent(new Event('focus'))
   })
+  await openGuide(known.page)
   await dismissInstall(known.page)
 
   const { page, dialog } = await embeddedGame(t, { userAgent: androidWebView, listing: 'absent', entry })
+  await openGuide(page)
   await dialog.waitFor({ timeout: 6000 })
   await page.evaluate(() => {
     window.nativeInstallRequests = 0
@@ -854,6 +890,7 @@ test('the install button uses browser consent, supports cancellation, and offers
   const offer = page.getByRole('button', { name: 'Install Glow Trail' })
   const installDialog = page.getByRole('dialog', { name: 'Install Glow Trail' })
   const install = installDialog.getByRole('button', { name: 'Install app', exact: true })
+  await openGuide(page)
   await install.waitFor()
   assert.equal(await installDialog.locator('details, ol').count(), 0)
   assert.equal(await page.evaluate(() => window.installCalls), 0)
@@ -908,7 +945,7 @@ test('an HTTP LAN visit can detect, defer and apply a new build while preserving
   })
   await page.goto(preview.href)
   assert.equal(await page.evaluate(() => window.isSecureContext || 'serviceWorker' in navigator), false)
-  await dismissInstall(page)
+  await expectBoardFirst(page)
   await clickCell(page, 33)
   await count(page, 2)
   assert.equal(versionReads, 1)
@@ -933,7 +970,7 @@ test('an HTTP LAN visit can detect, defer and apply a new build while preserving
   await resumedCheck
   await updateDialog.waitFor()
   await updateDialog.getByRole('button', { name: 'Later' }).click()
-  await dismissInstall(page)
+  await expectBoardFirst(page)
   // A cold visit can receive the previous HTML from a browser cache.
   await page.reload()
   const firstDialog = page.getByRole('dialog')
@@ -943,7 +980,7 @@ test('an HTTP LAN visit can detect, defer and apply a new build while preserving
   await Promise.all([page.waitForEvent('load'), updateDialog.getByRole('button', { name: 'Update now' }).click()])
   assert.equal(page.url(), preview.href)
   assert.equal(await page.locator('meta[name="glow-trail-build"]').getAttribute('content'), serverVersion)
-  await dismissInstall(page)
+  await expectBoardFirst(page)
   await count(page, 3)
   assert.equal(await updateDialog.isVisible(), false)
 })
@@ -973,7 +1010,7 @@ test('a waiting update prompts once per visit and can be applied without losing 
   page.on('pageerror', error => errors.push(error.message))
   const gameUrl = 'http://127.0.0.1:' + proxy.address().port + new URL(url).pathname
   await page.goto(gameUrl)
-  await dismissInstall(page)
+  await expectBoardFirst(page)
   await page.waitForFunction(() => !!navigator.serviceWorker.controller)
   const updateDialog = page.getByRole('dialog', { name: 'Game update ready' })
   const later = updateDialog.getByRole('button', { name: 'Later' })
@@ -1006,7 +1043,7 @@ test('a waiting update prompts once per visit and can be applied without losing 
     window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
   })
   await later.click()
-  await dismissInstall(page)
+  await expectBoardFirst(page)
   await page.getByRole('button', { name: 'Settings' }).click()
   await page.getByRole('button', { name: 'Close Settings' }).click()
   assert.equal(await updateDialog.isVisible(), false)
@@ -1015,18 +1052,18 @@ test('a waiting update prompts once per visit and can be applied without losing 
     window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
   })
   await later.click()
-  await dismissInstall(page)
+  await expectBoardFirst(page)
   await page.reload()
   const firstDialog = page.getByRole('dialog')
   await firstDialog.waitFor()
   assert.equal(await firstDialog.getByRole('heading').innerText(), 'Game update ready')
   await later.click()
-  await dismissInstall(page)
+  await expectBoardFirst(page)
   await count(page, 3)
   await page.getByRole('button', { name: 'Settings' }).click()
   await page.getByRole('button', { name: 'Update available' }).click()
   await Promise.all([page.waitForEvent('load'), page.getByRole('button', { name: 'Update now' }).click()])
-  await dismissInstall(page)
+  await expectBoardFirst(page)
   await count(page, 3)
   const current = await page.evaluate(() => new Promise(resolve => {
     const channel = new MessageChannel()
