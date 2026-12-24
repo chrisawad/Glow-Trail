@@ -19,6 +19,7 @@ type Props = {
   first: boolean
   changeFirst: (first: boolean) => void
   automatic: boolean
+  prompt: () => void
   resume: boolean
   standard: () => void
   caughtUp: () => void
@@ -29,8 +30,7 @@ type Props = {
 
 type View = 'checking' | 'choose' | 'name' | 'starting' | 'failed'
 
-export default function ModePicker({ first, changeFirst, automatic, resume, standard, caughtUp, start, close, history }: Props) {
-  const [auto] = useState(() => automatic && first)
+export default function ModePicker({ first, changeFirst, automatic, prompt, resume, standard, caughtUp, start, close, history }: Props) {
   const [name, setName] = useState(leaderboard.savedName)
   const [view, setView] = useState<View>(resume || !navigator.onLine ? 'choose' : 'checking')
   const [error, setError] = useState('')
@@ -44,13 +44,13 @@ export default function ModePicker({ first, changeFirst, automatic, resume, stan
   async function request(publicName?: string) {
     const id = ++sequence.current
     retryName.current = publicName
-    const startName = publicName || (auto && leaderboard.savedName())
+    const startName = publicName || (automatic && leaderboard.savedName())
     setView(startName ? 'starting' : 'checking')
     setError('')
     try {
       // Only a start can allocate a board. Keep its ID if the response is lost.
       if (startName && !write(keys.request, requestId)) throw new Error('Enable browser storage to save leaderboard games.')
-      const result = await checkQueue(requestId, auto, publicName)
+      const result = await checkQueue(requestId, automatic, publicName)
       if (sequence.current !== id) return
       if (result.kind === 'ranked') {
         start(result.start)
@@ -60,16 +60,19 @@ export default function ModePicker({ first, changeFirst, automatic, resume, stan
         caughtUp()
       } else {
         setView(result.kind)
+        if (automatic) prompt()
       }
     } catch (cause) {
       if (sequence.current !== id) return
       setError(cause instanceof Error ? cause.message : 'Couldn’t check the leaderboard.')
       setView('failed')
+      if (automatic) prompt()
     }
   }
 
   const initialCheck = useEffectEvent(() => {
-    if (resume && auto) start()
+    if (resume && automatic) start()
+    else if (automatic && !navigator.onLine) standard()
     else if (view === 'checking') void request()
   })
   useEffect(() => {
@@ -84,18 +87,20 @@ export default function ModePicker({ first, changeFirst, automatic, resume, stan
   }
 
   const waiting = view === 'checking' || view === 'starting'
-  const heading = view === 'name' ? 'Your leaderboard name' : 'Choose your game'
+  const heading = view === 'name' ? 'Your leaderboard name' : automatic ? 'Leaderboard' : 'Choose your game'
   return <>
     <div className="dialog-head">
       <h1 id="dialog-title">{heading}</h1>
       <button className="close-button" aria-label="Close game modes" onClick={close}><Icon name="close"/></button>
     </div>
+    {waiting && <p className="dialog-copy" role="status">{view === 'starting' ? 'Starting your game…' : 'Checking for a leaderboard puzzle…'}</p>}
     {view === 'name' ? <form className="name-form" onSubmit={e => { e.preventDefault(); void request(name.trim()) }}>
       <PublicName value={name} change={setName}/>
       <button className="action main-action" disabled={!name.trim()}>Start leaderboard game</button>
-      <button className="action" type="button" onClick={() => setView('choose')}>Back</button>
-    </form> : <>
-      {waiting && <p className="dialog-copy" role="status">{view === 'starting' ? 'Starting your game…' : 'Checking for a leaderboard puzzle…'}</p>}
+      {automatic
+        ? <button className="action" type="button" onClick={standard}>Standard</button>
+        : <button className="action" type="button" onClick={() => setView('choose')}>Back</button>}
+    </form> : (!automatic || !waiting) && <>
       {view === 'failed' && <div className="mode-error">
         <p role="alert">{error}</p>
         <button className="action main-action" onClick={() => void request(retryName.current)}>Retry</button>

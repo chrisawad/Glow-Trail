@@ -100,18 +100,16 @@ async function responseFor(page, endpoint, trigger, matches = () => true) {
 }
 
 async function enterName(page, publicName) {
-  await button(page, 'Leaderboard').click()
-  await page.getByLabel('Public name').fill(publicName)
-  await button(page, 'Start leaderboard game').click()
+  const entry = dialog(page, 'Your leaderboard name')
+  await entry.getByLabel('Public name').fill(publicName)
+  await button(entry, 'Start leaderboard game').click()
 }
 
 test('ranked and Standard trails survive switching and reload, with one verified score and a working challenge', async t => {
   const page = await player(t)
   const chooser = dialog(page, 'Choose your game')
   const prefer = chooser.getByRole('checkbox', { name: preference })
-  assert.equal(await prefer.isChecked(), false)
-  await prefer.check()
-  await button(chooser, 'Standard').click()
+  await button(dialog(page, 'Your leaderboard name'), 'Standard').click()
   assert.equal(await page.evaluate(() => localStorage.getItem('glow-trail.leaderboard.request')), null)
   await button(page, 'Settings').click()
   const toggle = page.getByRole('switch', { name: /leaderboard.*first/i })
@@ -131,6 +129,7 @@ test('ranked and Standard trails survive switching and reload, with one verified
   await play(page, path.slice(0, 4))
   await count(page, 4)
   await button(page, 'Game modes').click()
+  await button(chooser, 'Leaderboard').click()
   const publicName = name('Local')
   const { result: start } = await responseFor(page, 'start', () => enterName(page, publicName))
   assert.equal(start.seed, puzzle.id)
@@ -206,9 +205,84 @@ test('ranked and Standard trails survive switching and reload, with one verified
   await history.getByRole('button', { name: /Board \d+/i }).first().waitFor()
 })
 
+test('a saved name starts ranked by default and opting out in Settings skips the queue on Next and reload', async t => {
+  const page = await newPlayerPage(t)
+  const publicName = name('Auto')
+  await page.addInitScript(value => localStorage.setItem('glow-trail.leaderboard.name', value), publicName)
+  let showedChooser
+  await page.route(api + 'start', async route => {
+    showedChooser = await dialog(page, 'Choose your game').isVisible()
+    await route.continue()
+  }, { times: 1 })
+  const queue = []
+  page.on('request', request => {
+    if ([api + 'available', api + 'start'].includes(request.url())) queue.push(request.url())
+  })
+  const { body, result } = await responseFor(page, 'start', () => page.goto(origin + '/'))
+  assert.equal(showedChooser, false)
+  assert.equal(body.name, publicName)
+  await ranked(page, result)
+  await button(page, 'Settings').click()
+  const toggle = page.getByRole('switch', { name: preference })
+  assert.ok(await toggle.isChecked())
+  await toggle.click()
+  await button(page, 'Close Settings').click()
+  await play(page, puzzleById(result.seed).solution)
+  await button(standings(page), 'Next').click()
+  const standard = page.locator('.game-page:not([data-ranked])')
+  await standard.waitFor()
+  await page.reload()
+  await standard.waitFor()
+  await button(page, 'Settings').click()
+  assert.equal(await toggle.isChecked(), false)
+  assert.deepEqual(queue, [api + 'start'])
+})
+
+test('a saved opt-out starts Standard without a queue check and can be switched back on', async t => {
+  const page = await newPlayerPage(t)
+  await page.addInitScript(() => {
+    if (!localStorage.getItem('glow-trail.leaderboard.first')) {
+      localStorage.setItem('glow-trail.leaderboard.first', 'false')
+    }
+  })
+  const queue = []
+  page.on('request', request => {
+    if ([api + 'available', api + 'start'].includes(request.url())) queue.push(request.url())
+  })
+  await page.goto(origin + '/')
+  await button(page, 'Settings').click()
+  const toggle = page.getByRole('switch', { name: preference })
+  assert.equal(await toggle.isChecked(), false)
+  assert.deepEqual(queue, [])
+  await toggle.click()
+  await button(page, 'Close Settings').click()
+  await page.reload()
+  await dialog(page, 'Your leaderboard name').waitFor()
+  assert.deepEqual(queue, [api + 'available'])
+})
+
+test('a pending ranked request cannot displace a Standard trail after a failed start', async t => {
+  const page = await newPlayerPage(t)
+  await page.addInitScript(() => localStorage.setItem('glow-trail.leaderboard.name', 'River'))
+  await page.route(api + 'start', route => route.abort(), { times: 1 })
+  await page.goto(origin + '/')
+  await button(page, 'Retry').waitFor()
+  await button(page, 'Standard').click()
+  await play(page, puzzleById('first-light').solution.slice(0, 3))
+  await count(page, 3)
+  const request = () => page.evaluate(() => localStorage.getItem('glow-trail.leaderboard.request'))
+  const id = await request()
+  assert.ok(id)
+  await page.reload()
+  await count(page, 3)
+  await button(page, 'Game modes').click()
+  const { body, result } = await responseFor(page, 'start', () => button(page, 'Leaderboard').click())
+  assert.equal(body.requestId, id)
+  await ranked(page, result)
+})
+
 test('a lost start retries the same attempt and an empty queue on Next starts Standard and promotes the solve', async t => {
   const page = await player(t, '', { width: 820, height: 1180 })
-  await page.getByRole('checkbox', { name: preference }).check()
   const publicName = name('Retry')
   let lost
   // Let the real Worker allocate an attempt, then sever just the response.
@@ -228,7 +302,7 @@ test('a lost start retries the same attempt and an empty queue on Next starts St
   await ranked(page, recovered)
   await responseFor(page, 'finish', () => play(page, puzzleById(recovered.seed).solution))
 
-  // The persisted preference and name should start the next board automatically.
+  // The saved name should be enough to start the next board automatically.
   const { result: next, body: auto } = await responseFor(page, 'start', () => button(standings(page), 'Next').click())
   assert.equal(auto.name, publicName)
   assert.notEqual(next.board, recovered.board)
@@ -337,7 +411,7 @@ test('reloading after losing a finish response verifies the same score only once
 
 test('a failed availability check keeps Retry and Standard available', async t => {
   const page = await player(t)
-  await button(page, 'Standard').click()
+  await button(dialog(page, 'Your leaderboard name'), 'Standard').click()
   await page.evaluate(() => localStorage.setItem('glow-trail.leaderboard.name', 'River'))
   await page.route(api + 'available*', route => route.fulfill({ status: 503, json: { error: 'Unavailable' } }), { times: 1 })
   await button(page, 'Game modes').click()

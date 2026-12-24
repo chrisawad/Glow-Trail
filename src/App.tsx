@@ -67,10 +67,9 @@ function Progress({ label, shortLabel, value, total, variant }: {label: string; 
 
 export default function App() {
   const [shared, setShared] = useState(() => enabled ? linkedLeaderboard() : null)
-  const [modal, setModal] = useState<Panel>(shared ? 'standings' : null)
+  const [modal, setModal] = useState<Panel | 'autoplay' | 'rankedPrompt'>(shared ? 'standings' : null)
   const [historyBoard, setHistoryBoard] = useState<number>()
-  const [first, setFirst] = useState(() => read(keys.first) === 'true')
-  const [modeEntry, setModeEntry] = useState<'initial' | 'manual' | 'next'>('initial')
+  const [first, setFirst] = useState(() => read(keys.first) !== 'false')
   const [notice, setNotice] = useState('')
   const [message, setMessage] = useState('')
   const [color, setTrailColor] = useState<TrailColor>(() => {
@@ -97,9 +96,12 @@ export default function App() {
     enabled && !shared && !launchPuzzle && won && navigator.onLine &&
     (!!verify || !!score && !ranked && !score.promoted && !score.dismissedPromotion))
   const boardId = shared ?? historyBoard ?? ranked?.board ?? score?.promoted
-  const [initialChoice, setInitialChoice] = useState(() =>
-    enabled && !launchPuzzle && !shared && (!ranked || won) && navigator.onLine &&
-    ((!run.started && !read(keys.mode)) || !!read(keys.request)))
+  // A shared link or an unfinished game takes priority over the new-game default.
+  const [initialStart, setInitialStart] = useState(() =>
+    enabled && first && !launchPuzzle && !shared && !pendingResult && navigator.onLine &&
+    (won || (!run.started && read(keys.mode) !== 'standard')))
+  const starting = initialStart || modal === 'autoplay'
+  const automatic = modal === 'autoplay' || modal === 'rankedPrompt'
   const activeRank = Boolean(ranked && !won)
   const forfeited = !!score?.rankedForfeit
   const board = useRef<SVGSVGElement>(null)
@@ -115,9 +117,15 @@ export default function App() {
   const number = String(index + 1).padStart(2, '0')
   const visited = puzzle.checkpoints.filter(cell => run.path.includes(cell)).length
   const last = visited === puzzle.checkpoints.length
-  useEffect(() => {
+  useLayoutEffect(() => {
     const panel = dialog.current
     if (!modal || !panel) return
+    if (modal === 'autoplay') {
+      // Leave the board visible for quick starts. Offer a way out if the request stalls.
+      panel.close()
+      const timer = window.setTimeout(() => setModal('rankedPrompt'), 2500)
+      return () => window.clearTimeout(timer)
+    }
     if (!panel.open) panel.showModal()
     panel.scrollTop = 0
   }, [modal])
@@ -127,11 +135,11 @@ export default function App() {
     if (modal || pendingResult || activeRank) return
     if (pwa.update && offeredUpdateVisit.current !== pwa.visit) {
       setModal('update')
-    } else if (initialChoice && pwa.checkedForUpdate) {
-      setInitialChoice(false)
-      setModal('modes')
+    } else if (initialStart && pwa.checkedForUpdate) {
+      setInitialStart(false)
+      if (first && navigator.onLine) setModal('autoplay')
     }
-  }, [pwa.update, pwa.checkedForUpdate, pwa.visit, modal, initialChoice, pendingResult, activeRank])
+  }, [pwa.update, pwa.checkedForUpdate, pwa.visit, modal, initialStart, first, pendingResult, activeRank])
 
   useEffect(() => {
     if (!pendingResult || modal || !won) return
@@ -172,20 +180,14 @@ export default function App() {
     setFirst(value)
     write(keys.first, String(value))
   }
-  function modes(entry: 'manual' | 'next') {
-    setInitialChoice(false)
-    setModeEntry(entry)
-    setHistoryBoard(undefined)
-    setModal('modes')
-  }
-  function standard() {
+  function standard(advance: boolean) {
     const saved = game.standard.current
-    const advance = modeEntry === 'next' && saved.run.path.length === saved.puzzle.size ** 2
-    select(advance ? nextPuzzle(saved.book, saved.book.indexOf(saved.puzzle.id)) : saved.puzzle)
+    const complete = saved.run.path.length === saved.puzzle.size ** 2
+    select(advance && complete ? nextPuzzle(saved.book, saved.book.indexOf(saved.puzzle.id)) : saved.puzzle)
   }
   function playNext() {
-    if (enabled) modes('next')
-    else select(nextPuzzle(game.book, index))
+    if (enabled && first && (navigator.onLine || game.canResume)) setModal('autoplay')
+    else standard(true)
   }
   function showScores(text = '') {
     setNotice(text)
@@ -206,11 +208,11 @@ export default function App() {
   }
   return <>
     <NightSky/>
-    <header className={enabled ? 'topbar with-modes' : 'topbar'}>
+    <header className={enabled ? 'topbar with-modes' : 'topbar'} inert={starting}>
       <div className="nav-inner">
         <div className="brand"><Mark/><span>Glow <b>Trail</b></span></div>
         <nav className="nav-tools" aria-label="Game controls">
-          {enabled && <button className="nav-icon mode-button" aria-label="Game modes" title="Game modes" onClick={() => modes('manual')}><Icon name="trophy" size={22}/><span>Game modes</span></button>}
+          {enabled && <button className="nav-icon mode-button" aria-label="Game modes" title="Game modes" onClick={() => setModal('modes')}><Icon name="trophy" size={22}/><span>Game modes</span></button>}
           <button className="book-button" aria-label="Puzzle book" title="Puzzle book" onClick={() => setModal('book')}><span className="landscape-book-mark"><Mark/></span><Icon name="book"/><span>Puzzle book</span></button>
           <button className="nav-icon landscape-help" aria-label="How to play" title="How to play" onClick={() => setModal('help')}><Icon name="help"/></button>
           {pwa.offerInstall && <button className="nav-icon nav-install" aria-label="Install Glow Trail" title="Install Glow Trail" onClick={() => setModal('install')}><Icon name="install"/><span>Install</span></button>}
@@ -231,14 +233,14 @@ export default function App() {
       </div>
       <div className="workspace">
         <section className="play-area" aria-label="Play puzzle">
-          <div className={'board-frame' + (won ? ' is-won' : '')} data-trail={color}>
+          <div className={'board-frame' + (won ? ' is-won' : '')} data-trail={color} inert={starting}>
             <Board ref={board} key={puzzle.id} puzzle={puzzle} path={run.path} won={won} onMove={cell => {
               const result = game.step(cell)
               setMessage(result.message)
               return result.moved
             }}/>
           </div>
-          <div className="actions" key={won ? 'result' : 'play'}>
+          <div className="actions" key={won ? 'result' : 'play'} inert={starting}>
             {won ? <>
               {!ranked && <button className="action" onClick={() => setModal('reset')}><Icon name="reset"/>Replay</button>}
               {enabled && score && <button className="action" onClick={result}><Icon name="trophy"/>Scores</button>}
@@ -261,7 +263,7 @@ export default function App() {
           </div>
           <p className="action-feedback" role="status">
             <span className="landscape-tip-icon"><Icon name={won ? 'flag' : 'hint'}/></span>
-            {(message || forfeited) && !won ? <span>{message || 'Hint used. This time won’t count.'}</span> : <span className="landscape-tip-default">
+            {starting ? <span>Starting your game…</span> : (message || forfeited) && !won ? <span>{message || 'Hint used. This time won’t count.'}</span> : <span className="landscape-tip-default">
               {won ? 'Trail complete. Play again or try the next puzzle.' : visited + 1 === puzzle.checkpoints.length
                 ? 'Fill every remaining cell before reaching the last dot.' : 'Connect the dots in order and fill every cell.'}
             </span>}
@@ -282,7 +284,7 @@ export default function App() {
       </div>
     </main>
     <canvas ref={celebration.canvas} className="win-confetti" aria-hidden="true"/>
-    <dialog ref={dialog} className={modal ? modal + '-dialog' : undefined} aria-labelledby="dialog-title"
+    <dialog ref={dialog} className={automatic ? 'modes-dialog' : modal ? modal + '-dialog' : undefined} aria-labelledby="dialog-title"
       aria-describedby={modal === 'hint' ? 'hint-warning' : modal === 'reset' ? 'reset-description' : modal === 'install' ? 'install-description' : undefined}
       onCancel={event => { event.preventDefault(); if (!pwa.applying) close() }}>
       {modal === 'help' && <>
@@ -290,8 +292,8 @@ export default function App() {
         <div className="help-instructions"><Instructions/></div>
       </>}
       {modal === 'share' && <Share puzzle={puzzle} close={close}/>}
-      {modal === 'modes' && <ModePicker first={first} changeFirst={changeFirst} automatic={modeEntry !== 'manual'}
-        resume={game.canResume} standard={standard} close={close} history={showHistory}
+      {(automatic || modal === 'modes') && <ModePicker first={first} changeFirst={changeFirst} automatic={automatic}
+        prompt={() => setModal('rankedPrompt')} resume={game.canResume} standard={() => standard(automatic)} close={close} history={showHistory}
         caughtUp={() => select(newRandomPuzzle([...game.book, puzzle.id]))}
         start={start => { celebration.stop(); game.playRanked(start); setMessage(''); close() }}/>}
       {modal === 'hint' && <HintWarning cancel={close} confirm={() => { close(); hint() }}/>}

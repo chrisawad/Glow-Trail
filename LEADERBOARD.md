@@ -1,7 +1,7 @@
 # Glow Trail leaderboard preview
 
 From the Glow Trail checkout, run `docker compose up --build -d --wait app`.
-Open [Glow Trail](http://localhost:4187/) or use this computer's Wi-Fi address on port 4187. The trophy opens **Game modes**. Choose **Leaderboard** and enter a public name to start the clock.
+Open [Glow Trail](http://localhost:4187/) or use this computer's Wi-Fi address on port 4187. New games start on the leaderboard by default. Enter a public name once when a ranked board is available. Turn off **Always play leaderboard games first** in **Settings** to start in Standard. The trophy still opens **Game modes** for a one-off choice.
 
 ## What runs locally
 
